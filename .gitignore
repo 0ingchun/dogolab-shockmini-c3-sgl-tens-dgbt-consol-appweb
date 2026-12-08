@@ -1,0 +1,17 @@
+dist/
+node_modules/
+__pycache__/
+.venv/
+*.log
+*.dogolab-fw.json
+*ota-key*.json
+*ota-key*.txt
+.env
+.env.*
+*.pem
+*.key
+logs/
+tmp/
+captures/
+.DS_Store
+Thumbs.db

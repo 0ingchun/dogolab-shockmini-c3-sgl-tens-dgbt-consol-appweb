@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>使用说明 · dogolab-shockmini-c3-sgl-tens-dgbt-consol-appweb</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><div><p class="eyebrow">DOGOLAB · ESP32-C3</p><h1>使用说明</h1><p><a href="./">返回调参页</a></p></div></header>
+<section class="panel"><h2>连接与兼容性</h2><p>推荐桌面 Chrome / Edge，需支持 Web Serial / Web Bluetooth。远程站点使用 HTTPS，本地可用 localhost；操作系统也会影响蓝牙支持。</p><p>USB 选择设备串口；蓝牙选择调参别名，不是郊狼或爪印身份。首次通过 USB 启用并保存蓝牙调参，重启后生效。连接只查询，不自动启动输出。</p><p>查看设备自报版本与兼容性提示；网页刷新不会更新固件。config-15 仍有 Windows 偶发 GATT 连接重试问题，版本匹配不代表稳定性验收通过。</p></section>
+<section class="panel"><h2>参数与备份</h2><p>修改有效参数自动应用 RAM，点击“保存”才写入掉电配置。保存后允许 App 后续输出帧，不等于网页开始播放。修改输出参数前请停止播放。</p><p>“读取全部参数”会用设备状态覆盖编辑区。“记录为默认参数”是独立备份，再次记录覆盖旧备份；“恢复我的默认参数”恢复 RAM 并暂停，核对后再保存。</p><p>导出 JSON 不包含 App 强度、波形、绑定或升级密钥。电容电感数值是板子记录，不是测量值，也不会自动生成可靠驱动参数。</p><p>故障解释见调参页。暂停成功须收到应答；断开通信不能代替确认停止。</p></section>
+<section class="panel"><h2>更新固件</h2><p><a href="usb-update.html">USB 更新</a>和<a href="ble-update.html">蓝牙 OTA</a>均手动选择匹配的 .dogolab-fw.json。升级前关闭 App、断开其他客户端、保持供电，输出端不接人体。</p><p>USB 检查芯片、分区、镜像并保留 NVS。BLE OTA 需 OTA 2 固件及本板密钥，重启预擦除备用分区，再重连传输、校验、提交。无启动失败自动回滚，保留 USB 救援；重连核对版本才确认新固件启动。</p></section>
+<section class="panel"><h2>数据与许可</h2><p>参数、日志和升级文件在浏览器本地处理，无云端账户或数据上传接口；托管方仍接收正常网页访问请求。请勿把密钥、日志、个人配置提交到公开仓库。本站不是官方 DG-LAB App。</p><p>第三方依赖：<a href="vendor/README.md">来源</a>、<a href="vendor/LICENSE-esptool-js">许可证</a>。</p></section>
+</main></body></html>

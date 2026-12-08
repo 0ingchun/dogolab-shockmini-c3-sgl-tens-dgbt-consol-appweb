@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>dogolab-shockmini-c3-sgl-tens-dgbt-consol-appweb</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<nav aria-label="固件升级"><a href="usb-update.html" style="color:#79ebc1">USB 网页固件升级</a> · <a href="ble-update.html" style="color:#79ebc1">蓝牙 OTA 升级</a> <span class="muted">升级前请先停止并断开调参连接。</span></nav>
+<header><div><p class="eyebrow">DOGOLAB · ESP32-C3</p><h1>dogolab-shockmini-c3-sgl-tens-dgbt-consol-appweb <span>USB / BLE 调参</span></h1><p class="muted">调整升压驱动与H桥时序。波形周期、等级与强度继续由App控制。</p></div><div class="connection"><span id="link">未连接</span><button id="connect" class="primary">连接USB串口</button><button id="connectBle">连接蓝牙调参</button><button id="disconnect" disabled>停止并断开</button></div></header>
+<div id="notice" role="status" aria-live="polite">连接只查询状态，不会自动应用参数或启动输出。USB首次启用并保存蓝牙调参后，重新开机会新增以板子别名命名的独立调参入口。</div>
+<section class="panel version-panel" aria-label="版本兼容性"><div class="version-grid"><div><small>上位机版本</small><strong id="webVersion"></strong></div><div><small>设备自报固件（上次读取）</small><strong id="firmwareVersion">尚未读取</strong></div></div><p id="compatibility" class="muted" role="status"></p><p id="protocolVersions" class="readout"></p><p id="expectedVersion" class="muted"></p></section>
+<section class="panel parameter-toolbar" aria-label="统一参数操作"><div class="actions"><button id="query" disabled>读取全部参数</button><button id="saveAll" class="primary" disabled>保存</button><button id="exportConfig">导出配置</button><button id="stop" class="danger" disabled>暂停输出</button></div><p id="autoStatus" class="readout" role="status">连接后修改有效参数会自动应用，不会自动保存。</p><p id="resumeHint" class="muted"></p></section>
+<section class="status-grid" aria-label="设备读回状态"><article><small>设备状态（上次读回）</small><strong id="hold">未知</strong></article><article><small>定时器频率</small><strong id="actualHz">—</strong></article><article><small>PWM分辨率</small><strong id="bits">—</strong></article><article><small>故障码</small><strong id="fault">—</strong></article></section>
+<section class="panel" aria-label="默认参数备份"><h2>我的默认参数</h2><p class="muted">单独保存在这块板子里，断电仍保留。普通“保存”和调参不会覆盖它；再次记录需要确认。这不是固件出厂值，也不备份App强度、波形、绑定和玩法文件。恢复只应用RAM并暂停输出，确认后再点“保存”。</p><div class="actions"><button id="recordDefault" disabled>记录为默认参数</button><button id="restoreDefault" disabled>恢复我的默认参数</button></div><p id="defaultState" class="readout"></p></section>
+<section class="panel" aria-label="故障解释"><h2>故障说明</h2><p id="faultDetail" class="readout"></p><details><summary>全部故障码对照（0–8）</summary><p class="muted">这是DGLabStim驱动状态，不是电极脱落、电池或IMU故障码；红灯也可能来自其他指示逻辑。显示的是最近一次读回，不会实时轮询。</p><div style="overflow-x:auto"><table><thead><tr><th>编号</th><th>含义</th><th>原因与处理</th></tr></thead><tbody id="faultTable"></tbody></table></div></details></section>
+<div class="workspace"><section class="panel"><div class="section-head"><h2>Boost参数编辑</h2><span id="dirty" class="tag">尚未读回</span></div>
+<label for="frequency">Boost频率 <span>1–1000 kHz</span></label><div class="unit-input"><input id="frequency" type="number" min="1" max="1000" step="0.001" value="25" required><b>kHz</b></div>
+<div class="presets" aria-label="频率快捷填入"><button data-frequency="1">1k</button><button data-frequency="5">5k</button><button data-frequency="25">25k</button><button data-frequency="50">50k</button><button data-frequency="100">100k</button><button data-frequency="500">500k</button><button data-frequency="1000">1M</button></div>
+<div class="two-col"><div><label for="first">起始占空比 <span>A=1</span></label><div class="unit-input"><input id="first" type="number" min="0" max="99.999" step="0.001" value="0.45" required><b>%</b></div></div><div><label for="last">终止占空比 <span>A=200</span></label><div class="unit-input"><input id="last" type="number" min="0" max="99.999" step="0.001" value="90" required><b>%</b></div></div></div>
+<p class="muted">D(A) = 起始 + (终止 − 起始) × (A − 1) / 199。A=0关闭。连接匹配固件后，修改参数及选择预设会自动应用到RAM；只有点击顶部“保存”才掉电保留。</p>
+</section><section class="panel"><div class="section-head"><h2>映射预览</h2><span class="tag">编辑值 · 非实测</span></div><p class="legend"><i></i>目标占空比 <i class="quantized"></i>计数量化后</p>
+<svg id="chart" viewBox="0 0 580 265" role="img" aria-label="强度与占空比的目标和量化曲线"><g class="grid"><path d="M45 20V225H560 M45 122.5H560 M45 20H560"/></g><g class="axis"><text x="8" y="25">100%</text><text x="16" y="127">50%</text><text x="25" y="229">0</text><text x="40" y="247">A1</text><text x="286" y="247">A100</text><text x="525" y="247">A200</text></g><path id="ideal"/><path id="quantized"/></svg>
+<label for="strength">预览强度 <output id="strengthValue">A=100</output></label><input id="strength" type="range" min="0" max="200" value="100"><p id="preview" class="readout"></p>
+<p id="quantization" class="muted"></p><h3>设备映射参数读回（计算值）</h3><p id="device" class="readout">尚无设备数据，预览不会写入硬件。</p>
+<h3>当前PWM寄存器读回</h3><p id="pwmDevice" class="readout"></p></section></div>
+<section class="panel" aria-label="H桥时序调节">
+<div class="section-head"><h2>H桥输出时序</h2><span id="bridgeDirty" class="tag">未应用预览</span></div>
+<p id="bridgeSupport" class="muted">正式调参固件支持掉电保存；连接只读参数。</p>
+<p class="muted">输入框与滑条同步。鼠标放在滑条上可用滚轮增减，Shift细调；连续滚动结束后自动应用。拖动时仅预览，松开后自动应用RAM；保存仍需点击顶部按钮。开放当前固件完整范围，不代表这些组合都已通过电气测试。</p>
+<div class="two-col"><div><label for="width100">等级100每相脉宽 <span>正负等宽 · 1–200 µs</span></label><div class="unit-input"><input id="width100" type="number" min="1" max="200" step="1" value="150" required><b>µs</b></div></div><div><label for="phaseStart">两相起点间隔 <span>正相开始 → 负相开始</span></label><div class="unit-input"><input id="phaseStart" type="number" min="2" max="9997" step="1" value="500" required><b>µs</b></div></div></div>
+<div class="two-col"><div><label for="pairInterval">脉冲对起点间隔 <span>1–10 ms · 至少间隔</span></label><div class="unit-input"><input id="pairInterval" type="number" min="1" max="10" step="1" value="1" required><b>ms</b></div></div><div><label for="burstCoefficient">每周期脉冲对数量系数 <span>0.001–31</span></label><div class="unit-input"><input id="burstCoefficient" type="number" min="0.001" max="31" step="any" value="7.5" required><b>×</b></div></div></div>
+<p class="muted">每相脉宽随App等级0–100缩放；等级0不输出。脉冲对数量为 floor(√(App周期秒数) × 系数)，至少1对、最多31对，并受周期可容纳数量限制。调度仍按1ms步进，过期时隙跳过，实际间隔可能更长。</p>
+<p class="muted">滑条范围随关联参数变化：相起点间隔必须大于脉宽，且“相间隔＋脉宽＋2 µs”须放进组内间隔。想加大相间隔，先增大组内间隔；不会自动改动其他参数。绝对范围：脉宽1–200 µs、相间隔2–9997 µs、组内间隔1–10 ms、数量系数0.001–31。</p>
+<div class="two-col preview-controls"><div><label for="previewPeriod">假设App波形周期 <span>仅用于图示，不发送</span></label><div class="unit-input"><input id="previewPeriod" type="number" min="1" max="1000" step="1" value="10"><b>ms</b></div></div><div><label for="previewLevel">假设App波形等级 <span>不是A通道强度</span></label><div class="unit-input"><input id="previewLevel" type="number" min="0" max="100" step="1" value="100"><b>0–100</b></div></div></div>
+<h3>周期总览 · 数量与间隙</h3><p class="muted">显示两个连续周期。绿色为正相，橙色为负相；极窄脉冲保留1像素标记，实际脉宽以下方细节及数值为准。</p>
+<svg id="overviewChart" viewBox="0 0 700 155" role="img" aria-label="两个完整周期内的正负脉冲与组间空闲"><g class="axis"><text x="5" y="35">正相</text><text x="5" y="85">负相</text></g><g id="overviewPulses"></g><g id="overviewAxis" class="axis"></g></svg>
+<div class="section-head"><h3>脉冲细节 · 等比例时间轴</h3><label class="zoom-label" for="detailZoom">横向放大 <select id="detailZoom"><option value="1">1×</option><option value="4">4×</option><option value="16">16×</option><option value="64">64×</option></select></label></div>
+<p id="detailCaption" class="muted"></p>
+<div class="timing-scroll" tabindex="0" aria-label="可左右滚动的脉冲时序细节"><svg id="bridgeChart" viewBox="0 0 700 150" role="img" aria-label="H桥脉冲时序细节"><g class="axis"><text x="5" y="35">正相</text><text x="5" y="85">负相</text><text x="55" y="140">0</text><text id="pairEnd" x="545" y="140">下一对</text></g><path id="positivePhase" fill="none" stroke="#79ebc1" stroke-width="2"/><path id="negativePhase" fill="none" stroke="#ffbf7e" stroke-width="2"/></svg></div>
+<p id="bridgePreview" class="readout"></p><p id="bridgeDevice" class="readout">尚无H桥设备读回。</p>
+<div class="actions" aria-label="H桥时序预设"><button id="bridgeLegacy" data-bridge-preset="rmt040">选择旧版 RMT 0.4.0（100 µs / 系数15）</button><button id="bridgeDefaults" data-bridge-preset="rmt041">选择新版 RMT 0.4.1（150 µs / 系数7.5）</button></div>
+<p id="bridgePresetName" class="muted" aria-live="polite"></p>
+<div class="actions"><button id="bridgeAlternating" data-bridge-preset="legacy020">选择早期交替复现（10 ms周期时50 Hz）</button></div>
+<p class="muted">保留早期交替模式用于假负载对照，不保证停止时正负脉冲成对。选择预设也会自动应用，但不会掉电保存；500 µs相间参数在交替模式不参与边沿生成。</p>
+<p class="muted">读取和保存统一在顶部操作，覆盖Boost、H桥及元件记录。范围与图示是软件预览，不是电气实测。预览周期、等级和缩放只改变图，不写设备。</p>
+</section>
+<section class="panel board-notes" aria-label="板上元件记录">
+<div class="section-head"><h2>板上元件记录</h2><span id="storageState" class="tag">尚未读回</span></div>
+<p class="muted">随这块板子的参数保存到设备，不存到浏览器。数值可填小数，切换单位自动换算且不改变实际值、不单独下发参数。0表示未填写；仅作记录，不参与输出计算，也不代表元件额定能力。</p>
+<div class="three-col">
+<div><label for="inductor">升压电感 L</label><div class="unit-input"><input id="inductor" type="number" min="0" max="1000000" step="any" value="0" aria-describedby="inductorEquivalent"><select id="inductorUnit" class="component-unit" aria-label="升压电感单位"><option value="uH">µH</option><option value="mH">mH</option></select></div><p id="inductorEquivalent" class="range-hint"></p></div>
+<div><label for="outputCap">高压输出电容 Cout</label><div class="unit-input"><input id="outputCap" type="number" min="0" max="1000000" step="any" value="0" aria-describedby="outputCapEquivalent"><select id="outputCapUnit" class="component-unit" aria-label="输出电容单位"><option value="uF">µF</option><option value="nF">nF</option></select></div><p id="outputCapEquivalent" class="range-hint"></p></div>
+<div><label for="inputCap">电源输入电容 Cin</label><div class="unit-input"><input id="inputCap" type="number" min="0" max="1000000" step="any" value="0" aria-describedby="inputCapEquivalent"><select id="inputCapUnit" class="component-unit" aria-label="输入电容单位"><option value="uF">µF</option><option value="nF">nF</option></select></div><p id="inputCapEquivalent" class="range-hint"></p></div>
+</div><p id="componentDevice" class="readout">尚无设备元件记录。</p>
+</section>
+<section class="panel board-notes" aria-label="指示灯亮度">
+<div class="section-head"><h2>指示灯亮度</h2><span class="tag">需要 config-12 或更新</span></div>
+<label for="ledBrightness">全局亮度（相对当前默认亮度）</label>
+<div class="unit-input"><input id="ledBrightness" type="number" min="0" max="100" step="1" value="100"><b>%</b></div>
+<p class="muted">100%保持原有默认低亮度；0%会关闭包括故障、低电量在内的全部指示灯，但不关闭保护。保留App颜色及波形闪烁规律。修改自动应用，顶部“保存”才掉电保留，默认参数备份和导出也包含亮度。</p>
+<p id="ledDevice" class="readout"></p>
+</section>
+<section class="panel board-notes" aria-label="电量校准与自动关机">
+<div class="section-head"><h2>电量校准与自动关机</h2><span class="tag">需要 full-config-8</span></div>
+<p class="muted">电量按两个ADC端点线性换算成0–100%，超出端点截到0%或100%。默认0%为2290、100%为2880；请根据本板实测值校准，不能将ADC数值当成电池毫伏。</p>
+<div class="three-col">
+<div><label for="batteryEmpty">0%电量对应ADC</label><div class="unit-input"><input id="batteryEmpty" type="number" min="0" max="4094" step="1" value="2290"><b>码</b></div></div>
+<div><label for="batteryFull">100%电量对应ADC</label><div class="unit-input"><input id="batteryFull" type="number" min="1" max="4095" step="1" value="2880"><b>码</b></div></div>
+<div><label for="bootTimeout">开机未连接自动关机</label><div class="unit-input"><input id="bootTimeout" type="number" min="0" max="86400" step="1" value="300"><b>秒</b></div></div>
+</div>
+<p class="muted">关机时间0–86400秒，0关闭，默认300秒（5分钟）。仅开机后一直未连接BLE时生效；郊狼或爪印任一身份连接成功，本次开机永久取消倒计时，断开不会重启。修改时间后，尚未连接的倒计时从应用时重新计算；USB串口不算BLE连接。</p>
+<p id="systemDevice" class="readout"></p><p id="batteryTelemetry" class="readout"></p>
+<p class="muted">修改后自动应用RAM；顶部“保存”才掉电保留。校准只影响电量上报和低电量灯，不修改输出驱动，不是电池电压或容量实测。</p>
+</section>
+<section class="panel board-notes" aria-label="蓝牙与板子别名">
+<div class="section-head"><h2>蓝牙与板子别名</h2><span class="tag">无线设置下次开机生效</span></div>
+<div class="three-col">
+<div><label for="boardAlias">板子别名</label><div class="unit-input"><input id="boardAlias" type="text" value="DOGOLAB" maxlength="24"></div><p id="aliasBytes" class="range-hint"></p></div>
+<div><label for="bleConsole">启用蓝牙串口调参</label><select id="bleConsole" class="radio-select"><option value="0">关闭（默认）</option><option value="1">启用</option></select></div>
+<div><label for="pawEnabled">启用内置爪印</label><select id="pawEnabled" class="radio-select"><option value="1">启用（默认）</option><option value="0">关闭</option></select></div>
+<div><label for="txPower">蓝牙发射功率</label><select id="txPower" class="radio-select"></select></div>
+</div>
+<p class="muted">编辑先暂存RAM，点击顶部“保存”后，蓝牙开关和功率在下次正常开机生效；不会在连接中自动重启。功率为控制器档位，不是射频实测值，请遵守当地发射限制。</p>
+<p class="muted">板子别名同时作为独立调参入口的蓝牙名称，最多24个UTF-8字节（常见汉字约8个）。郊狼47L121000和爪印47L120300名称、地址保持不变；调参入口另用一个地址。C3原生USB Serial/JTAG不能由固件自定义产品名，系统串口选择窗口仍显示原名称。</p>
+<p class="muted">首次用USB启用并保存，再重新开机。点“连接蓝牙调参”选择自定义名称，不要选郊狼或爪印；三个入口可分别连接。调参入口广播通用Tag类型，是否显示图标取决于操作系统。不是经典蓝牙SPP/虚拟COM串口，使用网页BLE GATT连接。蓝牙调参未实现配对鉴权，启用后附近客户端可能修改驱动参数，仅在可信调试环境启用，不用时关闭并保存重启。</p>
+<p id="debugBleStatus" class="readout"></p>
+<p id="radioDevice" class="readout"></p>
+<p id="pawDevice" class="readout"></p><p class="muted">关闭内置爪印后，下次开机不启动BMI270采样、虚拟绑定、爪印玩法及47L120300广播；郊狼身份47L121000与普通App波形控制保留，不清除历史绑定/玩法记录。独立蓝牙调参和USB调参不受爪印开关影响。启用开关须点顶部“保存”后重新开机生效，不会自动重启。</p>
+</section>
+<aside>USB连接可能改变台架接地与波形。停止并锁定后再拔USB；意外掉线或关闭网页不保证停止App输出。这里的频率为定时器读回，占空比为计数换算，不是实测电压、电流或晶体管导通比例。</aside>
+<section class="panel logs"><div class="section-head"><h2>通信记录</h2><div><button id="export">导出日志</button><button id="clear">清空</button></div></div><pre id="log" aria-label="串口通信记录"></pre></section>
+<footer><span id="footerVersion"></span> · USB Web Serial / BLE GATT · <a href="help.html">使用说明</a> · 自动应用RAM／手动掉电保存</footer>
+</main><script type="module" src="app.mjs"></script></body></html>

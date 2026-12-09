@@ -7,6 +7,7 @@ export async function sha256(bytes){
 export async function parsePackage(text){
   if(typeof text!=='string'||text.length>PACKAGE_LIMIT)fail('升级包过大');
   let p;try{p=JSON.parse(text);}catch{fail('不是有效的 DOGOLAB 升级包 JSON');}
+  if(p?.format==='dogolab-c3-factory')fail('这是完整首刷包，请进入“新设备／空芯片首次烧录”；当前升级模式不会整片擦除');
   if(p?.format!=='dogolab-c3-usb'||p.schema!==1||p.chip!=='ESP32-C3')fail('升级包类型不兼容，仅支持 DOGOLAB C3');
   const targets={production:'esp32c3_full_device_configurable',held_key_bench:'esp32c3_full_device_configurable_bench'};
   if(!Object.hasOwn(targets,p.mode)||p.target!==targets[p.mode])fail('正式/测试目标信息不一致');
@@ -31,4 +32,11 @@ export async function parsePackage(text){
     parts.push({...x,bytes});
   }
   return {...p,parts};
+}
+
+export function downloadAppBin(pkg){
+  if(!pkg?.parts?.[0]?.bytes)throw Error('请先选择并校验升级包');
+  const url=URL.createObjectURL(new Blob([pkg.parts[0].bytes],{type:'application/octet-stream'}));
+  const a=document.createElement('a');a.href=url;a.download=pkg.version+'-firmware.bin';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }

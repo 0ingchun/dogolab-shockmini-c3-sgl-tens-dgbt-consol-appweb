@@ -3,6 +3,7 @@ export class UsbUpdater {
   constructor(loader,notify=()=>{}){this.loader=loader;this.notify=notify;this.ready=false;this.verified=false;this.started=false;}
   async inspect(pkg){
     this.ready=false;this.verified=false;this.started=false;
+    if(pkg?.format!=='dogolab-c3-usb'||pkg.parts?.length!==2)throw Error('USB更新需要完整升级包；原始BIN必须先使用匹配模板打包');
     if(this.loader.chip?.CHIP_NAME!=='ESP32-C3')throw Error('芯片不是 ESP32-C3，禁止写入');
     if(this.loader.secureDownloadMode)throw Error('不支持安全下载模式设备');
     this.notify('检查分区（不写 Flash）');

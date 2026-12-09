@@ -7,15 +7,23 @@ import assert from 'node:assert/strict';
 import {profile,sample,resolution,readReply,FIRMWARE,LEGACY_FIRMWARE,BRIDGE_V2_FIRMWARE,BRIDGE_V3_FIRMWARE,bridgeProfile,bridgeCommand,bridgePreview,BRIDGE_PRESETS} from '../model.mjs';
 import {Client,Ble,BLE_UUIDS} from '../serial.mjs';
 import {CONFIG_FIRMWARE,CONFIG_V5_FIRMWARE,CONFIG_V6_FIRMWARE,CONFIG_V7_FIRMWARE,radioProfile,radioCommand,TX_POWERS,systemProfile,components,bridgeTimeline,compatibility} from '../model.mjs';
-import {saveAll,applyAll,recordDefault,restoreDefault} from '../save.mjs';
+import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters} from '../save.mjs';
 import {FAULTS,faultInfo,CONFIG_V8_FIRMWARE} from '../model.mjs';
 import {sliderBounds,SLIDER_FIELDS,wheelValue} from '../sliders.mjs';
 import {MAX_DUTY_PERCENT,frequencyHz} from '../model.mjs';
 import {toBase,fromBase,convertUnit,configExport} from '../config-file.mjs';
 import {CONFIG_V8_BROKEN_FIRMWARE} from '../model.mjs';
 
+test('config16 remains writable after OTA indicator firmware release',()=>{
+  for(const mode of ['full','bench']){
+    const r=fullReply('status',{protocol:12,firmware:`2026-12-09-${mode}-config-16-ble5-dglab3`});
+    assert.equal(compatibility(r).kind,'full');
+    assert.match(compatibility(r).text,/OTA状态灯需config-17/);
+  }
+});
+
 test('config14 remains writable and config15 optional scheduler diagnostics survive parsing',()=>{
-  for(const firmware of [CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE]){
+  for(const firmware of [CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,'2026-12-09-full-config-15-ble5-dglab3','2026-12-09-bench-config-15-ble5-dglab3']){
     const r=fullReply('status',{protocol:11,firmware,build_mode:firmware.includes('-full-')?'production':'held_key_bench',system:systemProfile(2290,2880,300,50)});
     assert.equal(compatibility(readReply('BOOST '+JSON.stringify(r))).kind,'full');
     r.scheduler={event_idle:true,iterations:123,waits:4};
@@ -140,7 +148,7 @@ test('wheel increments, precision, limits and invalid drafts',()=>{
 test('slider ranges cover firmware bounds and preserve coupled validity',()=>{
   const v={frequency:25,first:.45,last:90,width100:150,phaseStart:500,pairInterval:1,burstCoefficient:7.5};
   assert.equal(Object.keys(SLIDER_FIELDS).length,8);
-  assert.deepEqual([sliderBounds('ledBrightness',v).min,sliderBounds('ledBrightness',v).max],[0,100]);
+  assert.deepEqual([sliderBounds('ledBrightness',v).min,sliderBounds('ledBrightness',v).max],[0,255]);
   assert.equal(sliderBounds('frequency',v).max,1000);
   assert.equal(sliderBounds('first',v).max,90);
   assert.equal(sliderBounds('last',v).min,.45);
@@ -405,7 +413,7 @@ test('priority stop timeout closes instead of claiming paused',async()=>{
 });
 test('generated current identities are writable with exact protocol and build mode',()=>{
  for(const [firmware,build_mode] of [[CONFIG_CURRENT_FIRMWARE,'production'],[CONFIG_CURRENT_BENCH_FIRMWARE,'held_key_bench']]){
-  const r=fullReply('status',{firmware,protocol:RELEASE.serialProtocol,build_mode,system:systemProfile(2290,2880,300,100)});
+  const r=fullReply('status',{firmware,protocol:RELEASE.serialProtocol,build_mode,system:systemProfile(2290,2880,300,undefined,24)});
   assert.equal(compatibility(readReply('BOOST '+JSON.stringify(r))).kind,'full');
  }
 });
@@ -477,4 +485,23 @@ test('v8 register telemetry required and not confused with endpoint calculation'
   const unknown={register_ticks:-1,register_pct:-1,effective_strength:0,active:false};
   assert.ok(readReply('BOOST '+JSON.stringify(fullReply('status',{pwm_output:unknown}))));
   for(const t of [null,{...unknown,register_ticks:1024},{...unknown,register_ticks:512,register_pct:51},{...unknown,effective_strength:201}])assert.throws(()=>readReply('BOOST '+JSON.stringify(fullReply('status',{pwm_output:t}))));
+});
+
+test('raw brightness 0..255 is distinct from legacy percent and exports schema6',()=>{
+ for(let n=0;n<=255;n++){
+  const system=systemProfile(2290,2880,300,undefined,n);
+  assert.equal(system.led_brightness,n);assert.equal(system.led_brightness_pct,undefined);
+ }
+ for(const n of [-1,256,1.5,null,true,''])assert.throws(()=>systemProfile(2290,2880,300,undefined,n));
+ assert.throws(()=>systemProfile(2290,2880,300,50,128));
+ const e=configExport({boost:profile(50000,.7,50),bridge:bridgeProfile(150,500,1,7.5),board:components(330,28.2,100),system:systemProfile(2290,2880,300,undefined,255)});
+ assert.equal(e.schema_version,6);assert.equal(e.target.protocol,12);assert.equal(e.config.boost.hz,50000);assert.equal(e.config.components.output_cap_uf,28.2);
+});
+test('parameter clear rejects old firmware and verifies both records erased without RUN',async()=>{
+ const writes=[],r=fullReply('status',{firmware:CONFIG_CURRENT_FIRMWARE,protocol:12,system:systemProfile(2290,2880,300,undefined,24)});
+ const client={last:r,request:async cmd=>{writes.push(cmd);return {...r,hold:true,has_saved:false,defaults:{available:false,matches:false}};}};
+ await clearParameters(client);assert.deepEqual(writes,['BOOSTSTOP','CONFIGCLEAR','BOOST?']);
+ client.last={...r,protocol:11};writes.length=0;await assert.rejects(clearParameters(client));assert.deepEqual(writes,[]);
+ client.last=r;client.request=async cmd=>{writes.push(cmd);return {...r,hold:true,has_saved:true,defaults:{available:true,matches:true}};};
+ await assert.rejects(clearParameters(client));assert.ok(!writes.includes('BOOSTRUN'));
 });

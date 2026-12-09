@@ -1,4 +1,4 @@
-import {profile,bridgeProfile,components,WEB_VERSION,CONFIG_FIRMWARE,CONFIG_LED_FIRMWARE,systemProfile,radioProfile} from './model.mjs';
+import {RELEASE,profile,bridgeProfile,components,WEB_VERSION,CONFIG_FIRMWARE,CONFIG_LED_FIRMWARE,systemProfile,radioProfile} from './model.mjs';
 import {sameConfig} from './save.mjs';
 
 // Scale to protocol units: microhenry and microfarad. Unit changes are display-only.
@@ -20,14 +20,14 @@ export function configExport({boost,bridge,board,system=systemProfile(),radio=ra
   const p=profile(boost.hz,boost.first,boost.last);
   const b=bridgeProfile(bridge.width100_us,bridge.phase_start_us,bridge.pair_interval_ms,bridge.burst_coefficient,bridge.mode);
   const c=components(board.inductor_uh,board.output_cap_uf,board.input_cap_uf);
-  const s=systemProfile(system.battery_empty_adc,system.battery_full_adc,system.boot_timeout_s,system.led_brightness_pct);
+  const s=systemProfile(system.battery_empty_adc,system.battery_full_adc,system.boot_timeout_s,system.led_brightness_pct,system.led_brightness);
   const radioSettings=radioProfile(radio.ble_console,radio.tx_power_dbm,radio.alias);
   for(const id of Object.keys(DEFAULT_UNITS))unitScale(id,units[id]);
   if(typeof paw!=='boolean')throw Error('内置爪印开关无效');
   const matches=readback?!!sameConfig(readback,p,b,c,s,radioSettings,paw):null;
   return {
-    format:'dogolab-c3-boost-config',schema_version:s.led_brightness_pct===undefined?4:5,exported_at:now.toISOString(),web_version:WEB_VERSION,
-    target:s.led_brightness_pct===undefined?{firmware:CONFIG_FIRMWARE,protocol:10}:{firmware:CONFIG_LED_FIRMWARE,protocol:11},source:'editor',versions:readback?.versions?{...readback.versions}:null,
+    format:'dogolab-c3-boost-config',schema_version:s.led_brightness!==undefined?6:s.led_brightness_pct===undefined?4:5,exported_at:now.toISOString(),web_version:WEB_VERSION,
+    target:s.led_brightness!==undefined?{firmware:RELEASE.production,protocol:RELEASE.serialProtocol}:s.led_brightness_pct===undefined?{firmware:CONFIG_FIRMWARE,protocol:10}:{firmware:CONFIG_LED_FIRMWARE,protocol:11},source:'editor',versions:readback?.versions?{...readback.versions}:null,
     device_identity:identity?{firmware:identity.firmware,protocol:identity.protocol}:null,
     verification:{connected:!!connected,matches_last_readback:matches,
       saved_at_last_readback:readback?.protocol>=5?!!readback.persistent:null,

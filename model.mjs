@@ -20,7 +20,7 @@ export const CONFIG_CURRENT_FIRMWARE=RELEASE.production;
 export const CONFIG_CURRENT_BENCH_FIRMWARE=RELEASE.bench;
 export const WEB_VERSION=RELEASE.webVersion;
 export {RELEASE};
-export function systemProfile(battery_empty_adc=2290,battery_full_adc=2880,boot_timeout_s=300,led_brightness_pct=undefined){
+export function systemProfile(battery_empty_adc=2290,battery_full_adc=2880,boot_timeout_s=300,led_brightness_pct=undefined,led_brightness=undefined){
   const s={battery_empty_adc:Number(battery_empty_adc),battery_full_adc:Number(battery_full_adc),boot_timeout_s:Number(boot_timeout_s)};
   if(!Object.values(s).every(Number.isInteger)||s.battery_empty_adc<0||s.battery_full_adc>4095||s.battery_empty_adc>=s.battery_full_adc)throw Error('电量校准须为ADC整数：0 ≤ 空电值 < 满电值 ≤ 4095');
   if(s.boot_timeout_s<0||s.boot_timeout_s>86400)throw Error('未连接自动关机时间须为0–86400秒整数，0关闭');
@@ -28,6 +28,12 @@ export function systemProfile(battery_empty_adc=2290,battery_full_adc=2880,boot_
     const n=Number(led_brightness_pct);
     if(typeof led_brightness_pct==='boolean'||led_brightness_pct===null||String(led_brightness_pct).trim()===''||!Number.isInteger(n)||n<0||n>100)throw Error('指示灯亮度须为0–100的整数百分比');
     s.led_brightness_pct=n;
+  }
+  if(led_brightness!==undefined){
+    const n=Number(led_brightness);
+    if(led_brightness===null||typeof led_brightness==='boolean'||String(led_brightness).trim()===''||!Number.isInteger(n)||n<0||n>255)throw Error('WS2812亮度须为0–255整数');
+    if(led_brightness_pct!==undefined)throw Error('不能混用亮度百分比与原始值');
+    s.led_brightness=n;
   }
   return s;
 }
@@ -40,6 +46,8 @@ export function frequencyHz(khz){
 }
 export function compatibility(info){
   if(!info)return {kind:'unknown',text:'尚未读取设备版本'};
+  if(info.protocol===12&&/^2026-12-09-(full|bench)-config-16-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-16：完整调参与免密OTA3；OTA状态灯需config-17'};
+  if(info.protocol===11&&/^2026-12-09-(full|bench)-config-15-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-15：亮度仍为旧百分比；免密OTA和清除参数需新版固件'};
   if(info.protocol===11&&[CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:'兼容config-14：支持完整调参、亮度与BLE OTA 2'};
   if(info.protocol===RELEASE.serialProtocol&&[CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`版本匹配：${info.firmware===CONFIG_CURRENT_FIRMWARE?'正常按键正式版':'按键保持测试版'}，亮度设置与 BLE OTA ${RELEASE.otaProtocol}`};
   if(info.protocol===11&&[CONFIG_OTA2_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`兼容config-13：${info.firmware===CONFIG_OTA2_FIRMWARE?'正常按键正式版':'按键保持测试版'}，支持指示灯亮度与 BLE OTA 2（重启预擦除）`};
@@ -50,7 +58,7 @@ export function compatibility(info){
   if(info.protocol===9&&info.firmware===CONFIG_V9_FIRMWARE)return {kind:'readonly',text:'协议9使用旧蓝牙入口，仅只读；请升级配套协议10固件'};
   const old={1:LEGACY_FIRMWARE,2:BRIDGE_V2_FIRMWARE,3:BRIDGE_V3_FIRMWARE,4:FIRMWARE,5:CONFIG_V5_FIRMWARE,6:CONFIG_V6_FIRMWARE,7:CONFIG_V7_FIRMWARE,8:CONFIG_V8_FIRMWARE};
   if(old[info.protocol]===info.firmware)return {kind:'readonly',text:'旧版兼容只读：可读取和暂停；自动应用与保存需升级 full-config-10'};
-  return {kind:'mismatch',text:'版本不匹配：未验证此固件，禁止写入；请使用配套 full-config-10 / bench-config-10'};
+  return {kind:'mismatch',text:`版本不匹配：未验证此固件，禁止写入；请使用配套 ${RELEASE.production} / bench构建`};
 }
 export const BRIDGE_V3_FIRMWARE='2026-12-07-bench-serial-bridge-3';
 export const BRIDGE_V2_FIRMWARE='2026-12-07-bench-serial-bridge-2';
@@ -119,11 +127,13 @@ export function readReply(line){
   const v5=r.protocol===5&&r.firmware===CONFIG_V5_FIRMWARE;
   const v6=r.protocol===6&&r.firmware===CONFIG_V6_FIRMWARE;
   const v7=r.protocol===7&&r.firmware===CONFIG_V7_FIRMWARE;
-  const v11=r.protocol===11&&[CONFIG_LED_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware);
-  const v10=v11||(r.protocol===10&&[CONFIG_FIRMWARE,CONFIG_BENCH_FIRMWARE,CONFIG_OTA_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE].includes(r.firmware));
+  const v12=r.protocol===12&&[CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware);
+  const v15=r.protocol===11&&/^2026-12-09-(full|bench)-config-15-ble5-dglab3$/.test(r.firmware);
+  const v11=v15||(r.protocol===11&&[CONFIG_LED_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware));
+  const v10=v12||v11||(r.protocol===10&&[CONFIG_FIRMWARE,CONFIG_BENCH_FIRMWARE,CONFIG_OTA_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE].includes(r.firmware));
   const v9=v10||(r.protocol===9&&r.firmware===CONFIG_V9_FIRMWARE);
   if(v10){
-    const expected=[CONFIG_BENCH_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware)?'held_key_bench':'production';
+    const expected=[CONFIG_BENCH_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware)||r.firmware==='2026-12-09-bench-config-15-ble5-dglab3'?'held_key_bench':'production';
     if(r.build_mode!==expected||!r.debug_ble||!['ready','advertising','connected'].every(k=>typeof r.debug_ble[k]==='boolean')||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(r.debug_ble.address))throw Error('缺少有效的测试/正式版或独立蓝牙入口读回');
   }
   const v8=v9||(r.protocol===8&&(r.firmware===CONFIG_V8_FIRMWARE||r.firmware===CONFIG_V8_BROKEN_FIRMWARE));
@@ -140,8 +150,9 @@ export function readReply(line){
   }
   if(v6||v7||v8){
     if(!r.system||!['battery_empty_adc','battery_full_adc','boot_timeout_s'].every(k=>typeof r.system[k]==='number'))throw Error('缺少系统设置');
+    if(v12&&typeof r.system.led_brightness!=='number')throw Error('缺少0–255亮度读回');
     if(v11&&typeof r.system.led_brightness_pct!=='number')throw Error('缺少指示灯亮度读回');
-    systemProfile(r.system.battery_empty_adc,r.system.battery_full_adc,r.system.boot_timeout_s,r.system.led_brightness_pct);
+    systemProfile(r.system.battery_empty_adc,r.system.battery_full_adc,r.system.boot_timeout_s,r.system.led_brightness_pct,r.system.led_brightness);
     if(!r.versions||!['ble_config','ble_stack','dglab_protocol','paw_protocol'].every(k=>typeof r.versions[k]==='string'&&r.versions[k].length>0&&r.versions[k].length<100))throw Error('缺少蓝牙/协议版本字段');
     const t=r.battery;
     if(!t||!['adc_raw','adc_pin_mv','percent','sample_age_ms'].every(k=>Number.isInteger(t[k])&&t[k]>=0)||t.adc_raw>4095||t.adc_pin_mv>65535||t.percent>100||t.sample_age_ms>0xffffffff)throw Error('电量读回无效');

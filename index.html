@@ -1,13 +1,13 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>dogolab-shockmini-c3-sgl-tens-dgbt-consol-appweb</title><link rel="stylesheet" href="style.css"></head>
 <body><main>
-<nav aria-label="固件升级"><a href="usb-update.html" style="color:#79ebc1">USB 网页固件升级</a> · <a href="ble-update.html" style="color:#79ebc1">蓝牙 OTA 升级</a> <span class="muted">升级前请先停止并断开调参连接。</span></nav>
+<nav aria-label="固件升级"><a href="usb-install.html" style="color:#79ebc1">新设备首次烧录</a> · <a href="usb-update.html" style="color:#79ebc1">USB 网页固件升级</a> · <a href="ble-update.html" style="color:#79ebc1">蓝牙 OTA 升级</a> <span class="muted">升级前请先停止并断开调参连接。</span></nav>
 <header><div><p class="eyebrow">DOGOLAB · ESP32-C3</p><h1>dogolab-shockmini-c3-sgl-tens-dgbt-consol-appweb <span>USB / BLE 调参</span></h1><p class="muted">调整升压驱动与H桥时序。波形周期、等级与强度继续由App控制。</p></div><div class="connection"><span id="link">未连接</span><button id="connect" class="primary">连接USB串口</button><button id="connectBle">连接蓝牙调参</button><button id="disconnect" disabled>停止并断开</button></div></header>
 <div id="notice" role="status" aria-live="polite">连接只查询状态，不会自动应用参数或启动输出。USB首次启用并保存蓝牙调参后，重新开机会新增以板子别名命名的独立调参入口。</div>
 <section class="panel version-panel" aria-label="版本兼容性"><div class="version-grid"><div><small>上位机版本</small><strong id="webVersion"></strong></div><div><small>设备自报固件（上次读取）</small><strong id="firmwareVersion">尚未读取</strong></div></div><p id="compatibility" class="muted" role="status"></p><p id="protocolVersions" class="readout"></p><p id="expectedVersion" class="muted"></p></section>
 <section class="panel parameter-toolbar" aria-label="统一参数操作"><div class="actions"><button id="query" disabled>读取全部参数</button><button id="saveAll" class="primary" disabled>保存</button><button id="exportConfig">导出配置</button><button id="stop" class="danger" disabled>暂停输出</button></div><p id="autoStatus" class="readout" role="status">连接后修改有效参数会自动应用，不会自动保存。</p><p id="resumeHint" class="muted"></p></section>
 <section class="status-grid" aria-label="设备读回状态"><article><small>设备状态（上次读回）</small><strong id="hold">未知</strong></article><article><small>定时器频率</small><strong id="actualHz">—</strong></article><article><small>PWM分辨率</small><strong id="bits">—</strong></article><article><small>故障码</small><strong id="fault">—</strong></article></section>
-<section class="panel" aria-label="默认参数备份"><h2>我的默认参数</h2><p class="muted">单独保存在这块板子里，断电仍保留。普通“保存”和调参不会覆盖它；再次记录需要确认。这不是固件出厂值，也不备份App强度、波形、绑定和玩法文件。恢复只应用RAM并暂停输出，确认后再点“保存”。</p><div class="actions"><button id="recordDefault" disabled>记录为默认参数</button><button id="restoreDefault" disabled>恢复我的默认参数</button></div><p id="defaultState" class="readout"></p></section>
+<section class="panel" aria-label="默认参数备份"><h2>我的默认参数</h2><p class="muted">单独保存在这块板子里，断电仍保留。普通“保存”和调参不会覆盖它；再次记录需要确认。这不是固件出厂值，也不备份App强度、波形、绑定和玩法文件。恢复只应用RAM并暂停输出，确认后再点“保存”。</p><div class="actions"><button id="recordDefault" disabled>记录为默认参数</button><button id="restoreDefault" disabled>恢复我的默认参数</button><button id="clearParameters" disabled>清除参数区</button></div><p id="defaultState" class="readout"></p></section>
 <section class="panel" aria-label="故障解释"><h2>故障说明</h2><p id="faultDetail" class="readout"></p><details><summary>全部故障码对照（0–8）</summary><p class="muted">这是DGLabStim驱动状态，不是电极脱落、电池或IMU故障码；红灯也可能来自其他指示逻辑。显示的是最近一次读回，不会实时轮询。</p><div style="overflow-x:auto"><table><thead><tr><th>编号</th><th>含义</th><th>原因与处理</th></tr></thead><tbody id="faultTable"></tbody></table></div></details></section>
 <div class="workspace"><section class="panel"><div class="section-head"><h2>Boost参数编辑</h2><span id="dirty" class="tag">尚未读回</span></div>
 <label for="frequency">Boost频率 <span>1–1000 kHz</span></label><div class="unit-input"><input id="frequency" type="number" min="1" max="1000" step="0.001" value="25" required><b>kHz</b></div>
@@ -50,14 +50,14 @@
 </div><p id="componentDevice" class="readout">尚无设备元件记录。</p>
 </section>
 <section class="panel board-notes" aria-label="指示灯亮度">
-<div class="section-head"><h2>指示灯亮度</h2><span class="tag">需要 config-12 或更新</span></div>
-<label for="ledBrightness">全局亮度（相对当前默认亮度）</label>
-<div class="unit-input"><input id="ledBrightness" type="number" min="0" max="100" step="1" value="100"><b>%</b></div>
-<p class="muted">100%保持原有默认低亮度；0%会关闭包括故障、低电量在内的全部指示灯，但不关闭保护。保留App颜色及波形闪烁规律。修改自动应用，顶部“保存”才掉电保留，默认参数备份和导出也包含亮度。</p>
+<div class="section-head"><h2>指示灯亮度</h2><span class="tag" id="ledSupport">连接后检查支持情况</span></div>
+<label id="ledLabel" for="ledBrightness">WS2812全局亮度（0关闭，255最大）</label>
+<div class="unit-input"><input id="ledBrightness" type="number" min="0" max="255" step="1" value="24"><b id="ledUnit">/ 255</b></div>
+<p class="muted">新版0–255，默认24保持低亮度；0会关闭包括故障、低电量在内的全部指示灯，但不关闭保护。旧版连接时仍使用百分比。保留App颜色及波形闪烁规律。修改自动应用，顶部“保存”才掉电保留，默认参数备份和导出也包含亮度。</p>
 <p id="ledDevice" class="readout"></p>
 </section>
 <section class="panel board-notes" aria-label="电量校准与自动关机">
-<div class="section-head"><h2>电量校准与自动关机</h2><span class="tag">需要 full-config-8</span></div>
+<div class="section-head"><h2>电量校准与自动关机</h2><span class="tag" id="systemSupport">连接后检查支持情况</span></div>
 <p class="muted">电量按两个ADC端点线性换算成0–100%，超出端点截到0%或100%。默认0%为2290、100%为2880；请根据本板实测值校准，不能将ADC数值当成电池毫伏。</p>
 <div class="three-col">
 <div><label for="batteryEmpty">0%电量对应ADC</label><div class="unit-input"><input id="batteryEmpty" type="number" min="0" max="4094" step="1" value="2290"><b>码</b></div></div>
@@ -66,12 +66,12 @@
 </div>
 <p class="muted">关机时间0–86400秒，0关闭，默认300秒（5分钟）。仅开机后一直未连接BLE时生效；郊狼或爪印任一身份连接成功，本次开机永久取消倒计时，断开不会重启。修改时间后，尚未连接的倒计时从应用时重新计算；USB串口不算BLE连接。</p>
 <p id="systemDevice" class="readout"></p><p id="batteryTelemetry" class="readout"></p>
-<p class="muted">修改后自动应用RAM；顶部“保存”才掉电保留。校准只影响电量上报和低电量灯，不修改输出驱动，不是电池电压或容量实测。</p>
+<p class="muted">修改后自动应用RAM；顶部“保存”才掉电保留。校准影响电量上报、低电量灯和OTA电量门槛，不修改输出驱动，不是电池电压或容量实测。</p>
 </section>
 <section class="panel board-notes" aria-label="蓝牙与板子别名">
 <div class="section-head"><h2>蓝牙与板子别名</h2><span class="tag">无线设置下次开机生效</span></div>
 <div class="three-col">
-<div><label for="boardAlias">板子别名</label><div class="unit-input"><input id="boardAlias" type="text" value="DOGOLAB" maxlength="24"></div><p id="aliasBytes" class="range-hint"></p></div>
+<div><label for="boardAlias">板子别名</label><div class="unit-input"><input id="boardAlias" type="text" value="dogoLabSglTensC3" maxlength="24"></div><p id="aliasBytes" class="range-hint"></p></div>
 <div><label for="bleConsole">启用蓝牙串口调参</label><select id="bleConsole" class="radio-select"><option value="0">关闭（默认）</option><option value="1">启用</option></select></div>
 <div><label for="pawEnabled">启用内置爪印</label><select id="pawEnabled" class="radio-select"><option value="1">启用（默认）</option><option value="0">关闭</option></select></div>
 <div><label for="txPower">蓝牙发射功率</label><select id="txPower" class="radio-select"></select></div>

@@ -6,5 +6,10 @@
 - `ble_ota.test.mjs`：模拟 OTA 鉴权、分包、错误及取消。
 - `static_site.test.mjs`：静态资源和 GitHub Pages 子路径兼容性。
 - `privacy.test.mjs`：个人路径、令牌格式、实测地址检查及第三方依赖校验。
+- `factory_install.test.mjs`：合成首刷包、固定分区/校验检查、只读识别、双重清空确认、整片擦除及四区段校验、错误芯片/容量/安全状态拒绝。`factory-fixture.mjs`不是真实设备固件。
 
 测试样例为虚构数据，不需要实板或固件包；真实硬件回归另行进行。
+
+## 原始固件文件
+
+`raw_firmware.test.mjs` 使用合成ESP应用镜像验证结构、内部SHA、版本识别、MD5标准向量、截断/整片/ELF拒绝；不连接硬件。实际编译产物的BIN→JSON字节一致性在总工程 `tests/raw_firmware.test.mjs` 检查，不随站点打包固件。

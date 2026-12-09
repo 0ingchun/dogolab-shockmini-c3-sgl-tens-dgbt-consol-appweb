@@ -1,5 +1,5 @@
 import {profile,sample,resolution,bridgeProfile,bridgeTimeline,components,BRIDGE_PRESETS,WEB_VERSION,CONFIG_FIRMWARE,compatibility,frequencyHz,systemProfile,radioProfile,TX_POWERS} from './model.mjs';
-import {saveAll,applyAll,recordDefault,restoreDefault,sameBridge,sameConfig} from './save.mjs';
+import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,sameBridge,sameConfig} from './save.mjs';
 import {FAULTS,faultInfo} from './model.mjs';
 import {Usb,Ble,Client} from './serial.mjs';
 import {mountSliders,bindWheel} from './sliders.mjs';
@@ -8,13 +8,15 @@ import {RELEASE} from './release.mjs';
 const $=id=>document.getElementById(id);
 let client=null,state=null,busy=false,records=[],bridgeMode=0,transportKind='USB';
 let observedIdentity=null,autoTimer=null,autoMessage='连接后修改有效参数会自动应用，不会自动保存。';
-let sliders;
+let sliders,composing=false;
+const displayNumber=n=>Number(Number(n).toPrecision(7));
 let renderFrame=0,logFrame=0,actionEpoch=0,stopping=false;
 let lastPreviewKey='',lastBridgeKey='';
 function scheduleRender(){if(!renderFrame)renderFrame=requestAnimationFrame(()=>{renderFrame=0;render();});}
 function cancelAuto(message){clearTimeout(autoTimer);autoTimer=null;if(message)autoMessage=message;}
 function queueApply(){
   cancelAuto();
+  if(composing||document.activeElement===$('boardAlias')){autoMessage='正在编辑别名；离开输入框后自动应用，不保存。';render();return;}
   if(sliders?.dragging){autoMessage='拖动中仅更新预览；松开后自动应用RAM，不保存。';render();return;}
   if(!client?.connected||compatibility(state).kind!=='full'){
     autoMessage='离线或版本不匹配：仅修改预览，没有写入设备。';render();return;
@@ -23,7 +25,7 @@ function queueApply(){
   autoMessage='等待输入结束… 0.8秒后自动应用到RAM，不写入掉电存储。';render();
   autoTimer=setTimeout(()=>{
     autoTimer=null;
-    if(busy||!client?.connected||compatibility(state).kind!=='full')return;
+    if(busy||composing||document.activeElement===$('boardAlias')||!client?.connected||compatibility(state).kind!=='full')return;
     act(async()=>{
       const p=edit(),b=editBridge(),c=editComponents(),s=editSystem(),radio=editRadio();
       if(sameConfig(state,p,b,c,s,radio,editPaw())){autoMessage=state.persistent?'参数未变化，当前值已保存。':'参数未变化，当前值仅在RAM。';return;}
@@ -41,7 +43,7 @@ const radioFields=['boardAlias','bleConsole','txPower','pawEnabled'];
 function editPaw(){return $('pawEnabled').value==='1';}
 function editRadio(){return radioProfile($('bleConsole').value==='1',Number($('txPower').value),$('boardAlias').value);}
 const systemFields=['batteryEmpty','batteryFull','bootTimeout'];
-function editSystem(){for(const id of systemFields)if(!$(id).value.trim())throw Error('请填写完整电量校准和关机时间参数');return systemProfile(...systemFields.map(id=>$(id).value),!state||state.protocol>=11?$('ledBrightness').value:undefined);}
+function editSystem(){for(const id of systemFields)if(!$(id).value.trim())throw Error('请填写完整电量校准和关机时间参数');return systemProfile(...systemFields.map(id=>$(id).value),state?.protocol===11?$('ledBrightness').value:undefined,!state||state.protocol>=12?$('ledBrightness').value:undefined);}
 const componentUnits={...DEFAULT_UNITS};
 function editComponents(){return components(...componentFields.map(id=>toBase(id,$(id).value,componentUnits[id])));}
 function renderComponentUnits(){
@@ -78,6 +80,7 @@ function render(){
   $('saveAll').disabled=busy||!ready||compatibility(state).kind!=='full';
   $('recordDefault').disabled=$('saveAll').disabled;
   $('restoreDefault').disabled=$('saveAll').disabled||!state?.defaults?.available;
+  $('clearParameters').disabled=$('saveAll').disabled||state?.protocol<12;
   $('defaultState').textContent=!ready?'默认参数备份：尚未读取':!state.defaults?'旧固件未提供独立默认参数备份':!state.defaults.available?'尚未记录默认参数。建议先记录一份，再开始调参。':state.defaults.matches?'默认参数已备份；设备当前参数与备份一致。':'默认参数已备份；设备当前参数与备份不同，可恢复。';
   $('exportConfig').disabled=busy;
   for(const id of componentFields)$(id).disabled=busy||(ready&&state.protocol<5);
@@ -86,7 +89,13 @@ function render(){
   for(const id of systemFields)$(id).disabled=busy||(ready&&state.protocol<6);
   $('ledBrightness').disabled=busy||(ready&&state.protocol<11);
   $('ledBrightnessRange').disabled=$('ledBrightness').disabled;
-  $('ledDevice').textContent=ready&&state.protocol>=11?`设备读回亮度：${state.system.led_brightness_pct}%；100%为原版默认低亮度。`:ready?'当前固件不支持亮度设置，请升级配套正式版。':'亮度范围0–100%；100%保留现有默认亮度，0%关闭所有指示灯。';
+  const legacyLed=ready&&state.protocol===11;
+  $('ledBrightness').dataset.legacy=String(legacyLed);
+  $('ledLabel').textContent=legacyLed?'旧固件亮度（百分比，100%≈新版24/255）':'WS2812全局亮度（0关闭，255最大）';
+  $('ledUnit').textContent=legacyLed?'%（旧版）':'/ 255';
+  $('ledSupport').textContent=!ready?'尚未读取':state.protocol>=12?'已支持 0–255':legacyLed?'旧版百分比，升级后支持0–255':'当前固件不支持';
+  $('systemSupport').textContent=!ready?'尚未读取':state.protocol>=6?'当前固件已支持':'当前固件不支持';
+  $('ledDevice').textContent=ready&&state.protocol>=12?`设备读回：${state.system.led_brightness} / 255；出厂值24。0关闭全部指示灯。`:legacyLed?`旧固件读回：${state.system.led_brightness_pct}%；100%相当于新版24/255。升级会保留近似亮度。`:'0–255，出厂24；需配套新版固件，网页不会自行升级设备。';
   for(const id of fields)$(id).disabled=busy;
   for(const id of bridgeFields)$(id).disabled=busy||bridgeMode===1;
   document.querySelectorAll('[data-bridge-preset]').forEach(b=>b.disabled=busy);
@@ -99,11 +108,11 @@ function render(){
   const compatible=compatibility(observedIdentity);
   $('compatibility').textContent=compatible.text+(observedIdentity&&!ready?'（当前未连接或回复未通过校验；仅显示上次自报版本）':'');
   $('compatibility').dataset.kind=compatible.kind;
-  $('expectedVersion').textContent=`配套正式固件：${RELEASE.production}；调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容config-10–14已有功能；网页刷新不会自动升级固件。`;
+  $('expectedVersion').textContent=`配套正式固件：${RELEASE.production}；调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容config-10–15已有功能；网页刷新不会自动升级固件。`;
   const v=ready?state.versions:null;
   $('protocolVersions').textContent=v?`BLE配置 ${v.ble_config} · ${v.ble_stack}\nDG-LAB协议 ${v.dglab_protocol} · 爪印协议 ${v.paw_protocol}`:'蓝牙与DG-LAB协议版本：尚未读取或旧固件未上报。';
   $('resumeHint').textContent=ready&&compatibility(state).kind!=='full'?'旧版固件只开放读取和暂停，不能自动应用或保存。':'修改后自动应用RAM；“保存”写开机配置，“记录为默认参数”写独立备份。App持续发帧时，新参数可继续输出。恢复默认后保持暂停、不自动保存；确认后点击“保存”。爪印玩法须先暂停。';
-  $('actualHz').textContent=ready?`${(state.timer_hz/1000).toFixed(3)} kHz`:'—';
+  $('actualHz').textContent=ready?`请求 ${(state.hz/1000).toFixed(3)} kHz / 定时器 ${(state.timer_hz/1000).toFixed(3)} kHz（非示波器实测）`:'—';
   $('bits').textContent=ready?`${state.bits} bit`:'—';$('fault').textContent=ready?`${state.fault} · ${faultInfo(state.fault).name}`:'—';
   $('faultDetail').textContent=ready?faultInfo(state.fault).detail:'连接后显示当前故障的中文解释；下方可展开全部故障码。';
   $('device').textContent=ready?`A1：${state.a1_actual_pct.toFixed(4)}%（${state.a1_ticks}计数）\nA200：${state.a200_actual_pct.toFixed(4)}%（${state.a200_ticks}计数）\n请求频率：${state.hz} Hz · ${state.firmware}`:'尚无有效设备读回；上次状态不能代表当前输出。';
@@ -115,7 +124,7 @@ function render(){
   if(b?.mode===1)$('bridgeDevice').textContent='设备读回：早期交替复现模式，100 µs单极性脉冲、逐脉冲换向、组数系数15、组内最小间隔1 ms。相起点500 µs参数在本模式不用于生成另一相；不是固定50 Hz。';
   $('storageState').textContent=!ready?'尚未读回':state.protocol<5?'旧版不支持':state.persistent?'设备当前配置已保存':state.has_saved?'当前RAM配置未保存':'尚未保存过';
   const c=ready?state.components:null;
-  $('componentDevice').textContent=c?`设备读回：L ${c.inductor_uh||'未填写'} µH · Cout ${c.output_cap_uf||'未填写'} µF · Cin ${c.input_cap_uf||'未填写'} µF\n本次开机来源：${state.boot_source==='saved'?'已保存配置':state.boot_source==='defaults'?'固件默认值':'记录无效，使用默认值'}`:'尚无设备元件记录；0表示未填写。';
+  $('componentDevice').textContent=c?`设备读回：L ${displayNumber(c.inductor_uh)||'未填写'} µH · Cout ${displayNumber(c.output_cap_uf)||'未填写'} µF · Cin ${displayNumber(c.input_cap_uf)||'未填写'} µF\n本次开机来源：${state.boot_source==='saved'?'已保存配置':state.boot_source==='defaults'?'固件默认值':'记录无效，使用默认值'}`:'尚无设备元件记录；0表示未填写。';
   preview();
   previewBridge();
   sliders?.sync();
@@ -125,8 +134,10 @@ function render(){
   $('aliasBytes').textContent=new TextEncoder().encode($('boardAlias').value).length+' / 24 UTF-8字节';
   $('pawDevice').textContent=ready&&state.paw?`内置爪印：本次开机${state.paw.active?'启用':'关闭'}；待保存/下次开机设置${state.paw.enabled?'启用':'关闭'}。${state.paw.enabled!==state.paw.active?'需保存并重新开机生效。':''}`:'内置爪印开关尚未读回。';
   const s=ready?state.system:null,t=ready?state.battery:null;
-  $('systemDevice').textContent=s?`设备读回：0% ADC=${s.battery_empty_adc}；100% ADC=${s.battery_full_adc}；未连接关机=${s.boot_timeout_s===0?'关闭':s.boot_timeout_s+' 秒'}`:'系统设置尚未读回；编辑框为草稿，新功能需要full-config-8。';
-  $('batteryTelemetry').textContent=t?`最近采样：ADC ${t.adc_raw}；GPIO0电压 ${t.adc_pin_mv} mV；电量 ${t.percent}%\n回复时样本年龄 ${t.sample_age_ms} ms（非实时刷新；用“读取全部参数”更新）`:'尚无电量采样。GPIO0毫伏不是电池端电压。';
+  $('systemDevice').textContent=s?`设备读回：0% ADC=${s.battery_empty_adc}；100% ADC=${s.battery_full_adc}；未连接关机=${s.boot_timeout_s===0?'关闭':s.boot_timeout_s+' 秒'}`:'系统设置尚未读回；编辑框为草稿，连接后显示支持情况。';
+  let calculated='校准参数无效';
+  try{const v=editSystem();if(t)calculated=Math.max(0,Math.min(100,Math.floor((t.adc_raw-v.battery_empty_adc)*100/(v.battery_full_adc-v.battery_empty_adc))))+'%';}catch{}
+  $('batteryTelemetry').textContent=t?`当前编辑校准计算：${calculated}（使用最近ADC采样）\n最近采样：ADC ${t.adc_raw}；GPIO0电压 ${t.adc_pin_mv} mV；电量 ${t.percent}%\n回复时样本年龄 ${t.sample_age_ms} ms（非实时刷新；用“读取全部参数”更新）`:'尚无电量采样。GPIO0毫伏不是电池端电压。';
 }
 function previewBridge(){
   const key=JSON.stringify([bridgeMode,...[...bridgeFields,'previewPeriod','previewLevel','detailZoom'].map(id=>$(id).value),state?.bridge,$('overviewChart').clientWidth,$('bridgeChart').parentElement.clientWidth]);
@@ -172,7 +183,7 @@ function preview(){
 }
 async function act(fn){if(busy)return;const epoch=++actionEpoch;busy=true;render();try{await fn();}catch(e){if(epoch===actionEpoch){autoMessage=`操作未完成：${e.message}`;notice(e.message,true);log('ERROR',e.message);}}finally{if(epoch===actionEpoch){busy=false;render();}}}
 function fillBridge(b){bridgeMode=b.mode??0;[b.width100_us,b.phase_start_us,b.pair_interval_ms,b.burst_coefficient].forEach((v,i)=>$(bridgeFields[i]).value=v);}
-function fill(r){$('frequency').value=r.hz/1000;$('first').value=r.start_pct;$('last').value=r.end_pct;if(r.bridge)fillBridge(r.bridge);const c=r.components||components();[c.inductor_uh,c.output_cap_uf,c.input_cap_uf].forEach((v,i)=>{const id=componentFields[i];$(id).value=fromBase(id,v,componentUnits[id]);});const s=r.system||systemProfile();[s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s].forEach((v,i)=>$(systemFields[i]).value=v);$('ledBrightness').value=s.led_brightness_pct??100;$('ledBrightnessRange').value=$('ledBrightness').value;const radio=r.radio||radioProfile();$('boardAlias').value=radio.alias;$('bleConsole').value=Number(radio.ble_console);$('txPower').value=radio.tx_power_dbm;$('pawEnabled').value=Number(r.paw?.enabled??true);}
+function fill(r){$('frequency').value=r.hz/1000;$('first').value=r.start_pct;$('last').value=r.end_pct;if(r.bridge)fillBridge(r.bridge);const c=r.components||components();[c.inductor_uh,c.output_cap_uf,c.input_cap_uf].forEach((v,i)=>{const id=componentFields[i];$(id).value=displayNumber(fromBase(id,v,componentUnits[id]));});const s=r.system||systemProfile();[s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s].forEach((v,i)=>$(systemFields[i]).value=v);$('ledBrightness').value=s.led_brightness??s.led_brightness_pct??24;$('ledBrightnessRange').value=$('ledBrightness').value;const radio=r.radio||radioProfile();$('boardAlias').value=radio.alias;$('bleConsole').value=Number(radio.ble_console);$('txPower').value=radio.tx_power_dbm;$('pawEnabled').value=Number(r.paw?.enabled??true);}
 function connectWith(kind){return act(async()=>{
   transportKind=kind;
   cancelAuto();observedIdentity=null;state=null;
@@ -205,6 +216,12 @@ $('recordDefault').onclick=()=>{cancelAuto();
 $('restoreDefault').onclick=()=>{cancelAuto();act(async()=>{
   const r=await restoreDefault(client);fill(r);autoMessage='已恢复默认备份到RAM，输出保持暂停；确认后点击“保存”作为开机配置并允许App新帧输出。';notice(autoMessage);
 });};
+$('clearParameters').onclick=()=>{cancelAuto();if(!confirm('清除本板调参配置和“我的默认参数”备份？此操作不可撤销，建议先导出配置。保留配对等其他NVS记录；输出保持暂停，无线设置重新开机生效。'))return;
+  act(async()=>{fill(await clearParameters(client));autoMessage='参数区已清除并读回核对，已恢复出厂参数；输出保持暂停，无线设置重启生效。';notice(autoMessage);});
+};
+$('boardAlias').addEventListener('compositionstart',()=>{composing=true;cancelAuto();});
+$('boardAlias').addEventListener('compositionend',()=>{composing=false;queueApply();});
+$('boardAlias').addEventListener('blur',queueApply);
 document.querySelectorAll('[data-bridge-preset]').forEach(button=>button.onclick=()=>{
   const p=BRIDGE_PRESETS[button.dataset.bridgePreset];
   fillBridge(p);queueApply();

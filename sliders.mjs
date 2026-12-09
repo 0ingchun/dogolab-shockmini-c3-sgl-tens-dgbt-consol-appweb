@@ -1,7 +1,7 @@
 import {MAX_DUTY_PERCENT} from './model.mjs';
 
 export const SLIDER_FIELDS={
-  ledBrightness:{min:0,max:100,step:1,unit:'%',label:'指示灯亮度'},
+  ledBrightness:{min:0,max:255,step:1,unit:' / 255',label:'指示灯亮度'},
   frequency:{min:1,max:1000,step:0.001,wheelStep:1,unit:'kHz',label:'Boost频率'},
   first:{min:0,max:MAX_DUTY_PERCENT,step:'any',wheelStep:0.1,unit:'%',label:'起始占空比'},
   last:{min:0,max:MAX_DUTY_PERCENT,step:'any',wheelStep:0.1,unit:'%',label:'终止占空比'},
@@ -78,6 +78,7 @@ export function mountSliders({onStart=()=>{},onEnd=()=>{},onCancel=()=>{}}={}){
     for(const {id,input,range,hint,spec} of pairs){
       const bounds=sliderBounds(id,values);
       const b=bounds||spec;
+      if(id==='ledBrightness'&&input.dataset.legacy==='true'){b.max=100;b.unit='%（旧版）';}
       range.min=String(b.min);range.max=String(b.max);range.step=String(b.step);
       // Range controls may clamp their own thumb, but never silently modify the
       // text input or another parameter. Invalid drafts remain visible.

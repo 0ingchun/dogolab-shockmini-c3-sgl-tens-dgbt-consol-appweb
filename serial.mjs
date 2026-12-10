@@ -90,7 +90,7 @@ export class Client {
     this.last=r;this.status(r);
     if(!this.pending)return;
     const p=this.pending;
-    const expected={ 'BOOST?':['status'],'BRIDGE?':['status'],BOOSTSTOP:['held_output_off'],BOOSTRUN:['released_waiting_for_new_App_frame','already_released'],BOOSTSET:['configure_result_remains_held'],BRIDGESET:['bridge_configure_result_remains_held'],BOARDSET:['board_notes_staged'],SYSTEMSET:['system_settings_staged'],RADIOSET:['radio_settings_staged_reboot_required'],PAWSET:['paw_settings_staged_reboot_required'],DEFAULTSAVE:['default_save_result_remains_held'],DEFAULTLOAD:['default_loaded_RAM_remains_held'],CONFIGCLEAR:['parameters_cleared_reboot_required_remains_held'],CONFIGSAVE:['saved_waiting_for_new_App_frame']}[p.command.split(' ')[0]];
+    const expected={ 'BOOST?':['status'],'BRIDGE?':['status'],BOOSTSTOP:['held_output_off'],BOOSTRUN:['released_waiting_for_new_App_frame','already_released'],BOOSTSET:['configure_result_remains_held'],BRIDGESET:['bridge_configure_result_remains_held'],BOARDSET:['board_notes_staged'],SYSTEMSET:['system_settings_staged'],RADIOSET:['radio_settings_staged_reboot_required'],PAWSET:['paw_settings_staged_reboot_required'],DEFAULTSAVE:['default_save_result_remains_held'],DEFAULTLOAD:['default_loaded_RAM_remains_held'],CONFIGCLEAR:['parameters_cleared_reboot_required_remains_held'],CONFIGSAVE:['saved_waiting_for_new_App_frame'],DEVICERESTART:['device_restart_scheduled']}[p.command.split(' ')[0]];
     if(!r.ok||expected?.includes(r.message)){p.response=r;this.finish();}
   }
   request(command,priority=false){

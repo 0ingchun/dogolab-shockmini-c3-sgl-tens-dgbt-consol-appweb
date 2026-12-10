@@ -12,7 +12,9 @@ async function configureAll(client,p,b,c,s,radio,paw,persist){
   if(compatibility(client.last).kind!=='full')throw Error('请先刷入正式调参固件 full-config-10；旧版仅支持读取和暂停');
   if(typeof paw!=='boolean')throw Error('缺少内置爪印设置，未发送');
   if(!s)throw Error('缺少系统设置，未发送');
-  s=systemProfile(s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s,s.led_brightness_pct,s.led_brightness);
+  s=systemProfile(s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s,s.led_brightness_pct,s.led_brightness,s.battery_warning_pct,s.battery_shutdown_pct);
+  if(client.last.protocol>=13&&s.battery_warning_pct===undefined)throw Error('缺少低电量阈值，未发送');
+  if(client.last.protocol<13&&s.battery_warning_pct!==undefined)throw Error('当前固件不支持可调电量阈值');
   if(client.last.protocol>=12&&s.led_brightness===undefined)throw Error('缺少0–255亮度设置');
   if(client.last.protocol<12&&s.led_brightness!==undefined)throw Error('旧固件不支持0–255亮度');
   if(client.last.protocol===11&&s.led_brightness_pct===undefined)throw Error('缺少指示灯亮度，未发送');
@@ -26,7 +28,7 @@ async function configureAll(client,p,b,c,s,radio,paw,persist){
     await client.request(setCommand(p));
     await client.request(bridgeCommand(b));
     await client.request(`BOARDSET ${c.inductor_uh} ${c.output_cap_uf} ${c.input_cap_uf}`);
-    await client.request(`SYSTEMSET ${s.battery_empty_adc} ${s.battery_full_adc} ${s.boot_timeout_s}${s.led_brightness!==undefined?' '+s.led_brightness:s.led_brightness_pct===undefined?'':' '+s.led_brightness_pct}`);
+    await client.request(`SYSTEMSET ${s.battery_empty_adc} ${s.battery_full_adc} ${s.boot_timeout_s}${s.led_brightness!==undefined?' '+s.led_brightness:s.led_brightness_pct===undefined?'':' '+s.led_brightness_pct}${s.battery_warning_pct===undefined?'':` ${s.battery_warning_pct} ${s.battery_shutdown_pct}`}`);
     await client.request(radioCommand(radio));
     await client.request(`PAWSET ${Number(paw)}`);
     const staged=await client.request('BOOST?');
@@ -52,8 +54,10 @@ export async function restoreDefault(client){
     const stop=await client.request('BOOSTSTOP');if(!stop.hold)throw Error('设备未确认暂停');
     const restored=await client.request('DEFAULTLOAD');
     if(!restored.hold||!restored.defaults?.matches)throw Error('恢复默认参数未通过核对');
+    const resumed=await client.request('BOOSTRUN');
+    if(resumed.hold||!resumed.defaults?.matches)throw Error('恢复参数后解除暂停失败');
     const final=await client.request('BOOST?');
-    if(!final.hold||!final.defaults?.matches||!sameConfig(final,profile(restored.hz,restored.start_pct,restored.end_pct),restored.bridge,restored.components,restored.system,restored.radio,restored.paw.enabled))throw Error('恢复后读回不一致');
+    if(final.hold||!final.defaults?.matches||!sameConfig(final,profile(restored.hz,restored.start_pct,restored.end_pct),restored.bridge,restored.components,restored.system,restored.radio,restored.paw.enabled))throw Error('恢复后读回不一致');
     return final;
   }catch(e){if(client.connected)try{await client.request('BOOSTSTOP');}catch{}throw e;}
 }
@@ -67,4 +71,12 @@ export async function clearParameters(client){
   const readback=await client.request('BOOST?');
   if(!readback.hold||readback.has_saved||readback.defaults?.available)throw Error('清除后的读回不一致');
   return readback;
+}
+
+export async function restartDevice(client){
+  if(client.last?.protocol<13||compatibility(client.last).kind!=='full')throw Error('重启功能需要config-18或更新配套固件');
+  const stopped=await client.request('BOOSTSTOP');if(!stopped.hold)throw Error('设备未确认停止，未重启');
+  const reply=await client.request('DEVICERESTART');
+  if(!reply.hold||reply.message!=='device_restart_scheduled')throw Error('设备未确认重启');
+  await client.close();return reply;
 }

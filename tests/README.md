@@ -3,6 +3,7 @@
 在子工程根运行 `npm test`。需要 Node.js 22+，不安装依赖，不访问串口或蓝牙。
 
 - `boost_console.test.mjs`：参数、协议、版本、保存、通信模型。
+- `config18.test.mjs`：可调低电量阈值、0秒超时、默认恢复解除暂停、重启顺序及两组Boost快捷配置。
 - `ble_ota.test.mjs`：模拟 OTA 鉴权、分包、错误及取消。
 - `static_site.test.mjs`：静态资源和 GitHub Pages 子路径兼容性。
 - `privacy.test.mjs`：个人路径、令牌格式、实测地址检查及第三方依赖校验。

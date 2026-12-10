@@ -18,7 +18,7 @@ test('config16 remains writable after OTA indicator firmware release',()=>{
   for(const mode of ['full','bench']){
     const r=fullReply('status',{protocol:12,firmware:`2026-12-09-${mode}-config-16-ble5-dglab3`});
     assert.equal(compatibility(r).kind,'full');
-    assert.match(compatibility(r).text,/OTA状态灯需config-17/);
+    assert.match(compatibility(r).text,/升级config-18/);
   }
 });
 
@@ -62,11 +62,11 @@ test('default save mismatch stays held, never resumes or overwrites normal boot 
   await assert.rejects(recordDefault(client,profile(25000,.45,90),bridgeProfile(150,500,1,7.5),components(),systemProfile(),radioProfile(),true),/备份/);
   assert.equal(sent.at(-1),'BOOSTSTOP');assert.ok(!sent.includes('CONFIGSAVE')&&!sent.includes('BOOSTRUN'));
 });
-test('restore baseline queries and remains held without save or run',async()=>{
+test('restore baseline verifies then releases for fresh App frames without saving',async()=>{
   const sent=[],r=fullReply('status',{defaults:{available:true,matches:true},paw:{enabled:false,active:true}});
-  const client={last:r,connected:true,async request(cmd){sent.push(cmd);return r;}};
-  const result=await restoreDefault(client);assert.equal(result.paw.enabled,false);assert.equal(result.hold,true);
-  assert.deepEqual(sent,['BOOSTSTOP','DEFAULTLOAD','BOOST?']);
+  const client={last:r,connected:true,async request(cmd){sent.push(cmd);if(cmd==='BOOSTRUN')r.hold=false;return r;}};
+  const result=await restoreDefault(client);assert.equal(result.paw.enabled,false);assert.equal(result.hold,false);
+  assert.deepEqual(sent,['BOOSTSTOP','DEFAULTLOAD','BOOSTRUN','BOOST?']);
   sent.length=0;client.last=fullReply();await assert.rejects(restoreDefault(client));assert.deepEqual(sent,[]);
 });
 test('failed restore reasserts stop and never saves or resumes',async()=>{
@@ -413,7 +413,7 @@ test('priority stop timeout closes instead of claiming paused',async()=>{
 });
 test('generated current identities are writable with exact protocol and build mode',()=>{
  for(const [firmware,build_mode] of [[CONFIG_CURRENT_FIRMWARE,'production'],[CONFIG_CURRENT_BENCH_FIRMWARE,'held_key_bench']]){
-  const r=fullReply('status',{firmware,protocol:RELEASE.serialProtocol,build_mode,system:systemProfile(2290,2880,300,undefined,24)});
+  const r=fullReply('status',{firmware,protocol:RELEASE.serialProtocol,build_mode,system:systemProfile(2290,2880,300,undefined,24,15,1)});
   assert.equal(compatibility(readReply('BOOST '+JSON.stringify(r))).kind,'full');
  }
 });
@@ -495,10 +495,10 @@ test('raw brightness 0..255 is distinct from legacy percent and exports schema6'
  for(const n of [-1,256,1.5,null,true,''])assert.throws(()=>systemProfile(2290,2880,300,undefined,n));
  assert.throws(()=>systemProfile(2290,2880,300,50,128));
  const e=configExport({boost:profile(50000,.7,50),bridge:bridgeProfile(150,500,1,7.5),board:components(330,28.2,100),system:systemProfile(2290,2880,300,undefined,255)});
- assert.equal(e.schema_version,6);assert.equal(e.target.protocol,12);assert.equal(e.config.boost.hz,50000);assert.equal(e.config.components.output_cap_uf,28.2);
+ assert.equal(e.schema_version,6);assert.equal(e.target.protocol,RELEASE.serialProtocol);assert.equal(e.config.boost.hz,50000);assert.equal(e.config.components.output_cap_uf,28.2);
 });
 test('parameter clear rejects old firmware and verifies both records erased without RUN',async()=>{
- const writes=[],r=fullReply('status',{firmware:CONFIG_CURRENT_FIRMWARE,protocol:12,system:systemProfile(2290,2880,300,undefined,24)});
+ const writes=[],r=fullReply('status',{firmware:CONFIG_CURRENT_FIRMWARE,protocol:RELEASE.serialProtocol,system:systemProfile(2290,2880,300,undefined,24,15,1)});
  const client={last:r,request:async cmd=>{writes.push(cmd);return {...r,hold:true,has_saved:false,defaults:{available:false,matches:false}};}};
  await clearParameters(client);assert.deepEqual(writes,['BOOSTSTOP','CONFIGCLEAR','BOOST?']);
  client.last={...r,protocol:11};writes.length=0;await assert.rejects(clearParameters(client));assert.deepEqual(writes,[]);

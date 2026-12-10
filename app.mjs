@@ -1,10 +1,11 @@
 import {profile,sample,resolution,bridgeProfile,bridgeTimeline,components,BRIDGE_PRESETS,WEB_VERSION,CONFIG_FIRMWARE,compatibility,frequencyHz,systemProfile,radioProfile,TX_POWERS} from './model.mjs';
-import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,sameBridge,sameConfig} from './save.mjs';
+import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,restartDevice,sameBridge,sameConfig} from './save.mjs';
 import {FAULTS,faultInfo} from './model.mjs';
 import {Usb,Ble,Client} from './serial.mjs';
 import {mountSliders,bindWheel} from './sliders.mjs';
 import {DEFAULT_UNITS,unitScale,toBase,fromBase,convertUnit,configExport} from './config-file.mjs';
 import {RELEASE} from './release.mjs';
+import {BOOST_PRESETS} from './boost-presets.mjs';
 const $=id=>document.getElementById(id);
 let client=null,state=null,busy=false,records=[],bridgeMode=0,transportKind='USB';
 let observedIdentity=null,autoTimer=null,autoMessage='连接后修改有效参数会自动应用，不会自动保存。';
@@ -43,7 +44,8 @@ const radioFields=['boardAlias','bleConsole','txPower','pawEnabled'];
 function editPaw(){return $('pawEnabled').value==='1';}
 function editRadio(){return radioProfile($('bleConsole').value==='1',Number($('txPower').value),$('boardAlias').value);}
 const systemFields=['batteryEmpty','batteryFull','bootTimeout'];
-function editSystem(){for(const id of systemFields)if(!$(id).value.trim())throw Error('请填写完整电量校准和关机时间参数');return systemProfile(...systemFields.map(id=>$(id).value),state?.protocol===11?$('ledBrightness').value:undefined,!state||state.protocol>=12?$('ledBrightness').value:undefined);}
+const thresholdFields=['batteryWarning','batteryShutdown'];
+function editSystem(){for(const id of systemFields)if(!$(id).value.trim())throw Error('请填写完整电量校准和关机时间参数');return systemProfile(...systemFields.map(id=>$(id).value),state?.protocol===11?$('ledBrightness').value:undefined,!state||state.protocol>=12?$('ledBrightness').value:undefined,!state||state.protocol>=13?$('batteryWarning').value:undefined,!state||state.protocol>=13?$('batteryShutdown').value:undefined);}
 const componentUnits={...DEFAULT_UNITS};
 function editComponents(){return components(...componentFields.map(id=>toBase(id,$(id).value,componentUnits[id])));}
 function renderComponentUnits(){
@@ -81,6 +83,9 @@ function render(){
   $('recordDefault').disabled=$('saveAll').disabled;
   $('restoreDefault').disabled=$('saveAll').disabled||!state?.defaults?.available;
   $('clearParameters').disabled=$('saveAll').disabled||state?.protocol<12;
+  $('restartDevice').disabled=$('saveAll').disabled||state?.protocol<13;
+  for(const id of thresholdFields)$(id).disabled=busy||(ready&&state.protocol<13);
+  $('thresholdSupport').textContent=ready&&state.protocol<13?'该固件不支持可调阈值，请升级config-18。':'报警默认15%；关机默认1%，连续低于或等于关机阈值10秒后关机。';
   $('defaultState').textContent=!ready?'默认参数备份：尚未读取':!state.defaults?'旧固件未提供独立默认参数备份':!state.defaults.available?'尚未记录默认参数。建议先记录一份，再开始调参。':state.defaults.matches?'默认参数已备份；设备当前参数与备份一致。':'默认参数已备份；设备当前参数与备份不同，可恢复。';
   $('exportConfig').disabled=busy;
   for(const id of componentFields)$(id).disabled=busy||(ready&&state.protocol<5);
@@ -99,7 +104,7 @@ function render(){
   for(const id of fields)$(id).disabled=busy;
   for(const id of bridgeFields)$(id).disabled=busy||bridgeMode===1;
   document.querySelectorAll('[data-bridge-preset]').forEach(b=>b.disabled=busy);
-  document.querySelectorAll('[data-frequency]').forEach(b=>b.disabled=busy);
+  document.querySelectorAll('[data-frequency],[data-boost-preset]').forEach(b=>b.disabled=busy);
   $('link').textContent=ready?transportKind+'已连接':busy?'处理中…':'未连接';
   $('hold').textContent=!ready?'未知':state.hold?'输出已锁定':state.wait_fresh_frame?'等待App新波形':'由App控制';
   $('autoStatus').textContent=autoMessage;
@@ -183,7 +188,7 @@ function preview(){
 }
 async function act(fn){if(busy)return;const epoch=++actionEpoch;busy=true;render();try{await fn();}catch(e){if(epoch===actionEpoch){autoMessage=`操作未完成：${e.message}`;notice(e.message,true);log('ERROR',e.message);}}finally{if(epoch===actionEpoch){busy=false;render();}}}
 function fillBridge(b){bridgeMode=b.mode??0;[b.width100_us,b.phase_start_us,b.pair_interval_ms,b.burst_coefficient].forEach((v,i)=>$(bridgeFields[i]).value=v);}
-function fill(r){$('frequency').value=r.hz/1000;$('first').value=r.start_pct;$('last').value=r.end_pct;if(r.bridge)fillBridge(r.bridge);const c=r.components||components();[c.inductor_uh,c.output_cap_uf,c.input_cap_uf].forEach((v,i)=>{const id=componentFields[i];$(id).value=displayNumber(fromBase(id,v,componentUnits[id]));});const s=r.system||systemProfile();[s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s].forEach((v,i)=>$(systemFields[i]).value=v);$('ledBrightness').value=s.led_brightness??s.led_brightness_pct??24;$('ledBrightnessRange').value=$('ledBrightness').value;const radio=r.radio||radioProfile();$('boardAlias').value=radio.alias;$('bleConsole').value=Number(radio.ble_console);$('txPower').value=radio.tx_power_dbm;$('pawEnabled').value=Number(r.paw?.enabled??true);}
+function fill(r){$('frequency').value=r.hz/1000;$('first').value=r.start_pct;$('last').value=r.end_pct;if(r.bridge)fillBridge(r.bridge);const c=r.components||components();[c.inductor_uh,c.output_cap_uf,c.input_cap_uf].forEach((v,i)=>{const id=componentFields[i];$(id).value=displayNumber(fromBase(id,v,componentUnits[id]));});const s=r.system||systemProfile();[s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s].forEach((v,i)=>$(systemFields[i]).value=v);$('batteryWarning').value=s.battery_warning_pct??15;$('batteryShutdown').value=s.battery_shutdown_pct??1;$('ledBrightness').value=s.led_brightness??s.led_brightness_pct??24;$('ledBrightnessRange').value=$('ledBrightness').value;const radio=r.radio||radioProfile();$('boardAlias').value=radio.alias;$('bleConsole').value=Number(radio.ble_console);$('txPower').value=radio.tx_power_dbm;$('pawEnabled').value=Number(r.paw?.enabled??true);}
 function connectWith(kind){return act(async()=>{
   transportKind=kind;
   cancelAuto();observedIdentity=null;state=null;
@@ -214,11 +219,21 @@ $('recordDefault').onclick=()=>{cancelAuto();
   });
 };
 $('restoreDefault').onclick=()=>{cancelAuto();act(async()=>{
-  const r=await restoreDefault(client);fill(r);autoMessage='已恢复默认备份到RAM，输出保持暂停；确认后点击“保存”作为开机配置并允许App新帧输出。';notice(autoMessage);
+  const r=await restoreDefault(client);fill(r);autoMessage='已恢复默认备份到RAM并解除暂停，App新波形可继续输出；需要作为开机配置请点“保存”。';notice(autoMessage);
 });};
 $('clearParameters').onclick=()=>{cancelAuto();if(!confirm('清除本板调参配置和“我的默认参数”备份？此操作不可撤销，建议先导出配置。保留配对等其他NVS记录；输出保持暂停，无线设置重新开机生效。'))return;
   act(async()=>{fill(await clearParameters(client));autoMessage='参数区已清除并读回核对，已恢复出厂参数；输出保持暂停，无线设置重启生效。';notice(autoMessage);});
 };
+$('restartDevice').onclick=()=>{cancelAuto();if(!confirm('停止输出并重启设备？未保存的RAM修改会丢失，USB/蓝牙将断开。需要保留修改请先取消并点“保存”。'))return;
+  act(async()=>{await restartDevice(client);state=null;client=null;autoMessage='设备已接受重启，请稍后重新连接；未发送任何启动输出命令。';notice(autoMessage);});
+};
+document.querySelectorAll('[data-boost-preset]').forEach(button=>button.onclick=()=>{
+  const p=BOOST_PRESETS[button.dataset.boostPreset];
+  $('frequency').value=p.hz/1000;$('first').value=p.first;$('last').value=p.last;
+  componentUnits.inductor=p.unit;$('inductorUnit').value=p.unit;$('inductor').value=fromBase('inductor',p.inductor_uh,p.unit);
+  componentUnits.outputCap='uF';$('outputCapUnit').value='uF';$('outputCap').value=p.output_cap_uf;
+  queueApply();notice('已选择Boost和L/Cout记录；未改变H桥、App强度或波形。连接时自动应用RAM，不保存。电压为用户历史记录，不是保证输出。');
+});
 $('boardAlias').addEventListener('compositionstart',()=>{composing=true;cancelAuto();});
 $('boardAlias').addEventListener('compositionend',()=>{composing=false;queueApply();});
 $('boardAlias').addEventListener('blur',queueApply);
@@ -239,7 +254,7 @@ $('disconnect').onclick=async()=>{
 });};
 for(const id of [...fields,'strength'])$(id).addEventListener('input',preview);
 for(const id of [...bridgeFields,'previewPeriod','previewLevel','detailZoom'])$(id).addEventListener('input',previewBridge);
-for(const id of [...fields,...bridgeFields,...componentFields,...systemFields,...radioFields,'ledBrightness'])$(id).addEventListener('input',queueApply);
+for(const id of [...fields,...bridgeFields,...componentFields,...systemFields,...thresholdFields,...radioFields,'ledBrightness'])$(id).addEventListener('input',queueApply);
 for(const id of componentFields)$(id+'Unit').addEventListener('change',()=>{
   const from=componentUnits[id],to=$(id+'Unit').value;
   if($(id).value.trim()&&Number.isFinite(Number($(id).value)))$(id).value=convertUnit(id,$(id).value,from,to);

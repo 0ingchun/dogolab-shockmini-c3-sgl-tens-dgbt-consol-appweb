@@ -5,7 +5,7 @@ import path from 'node:path';
 export const root = path.dirname(fileURLToPath(import.meta.url));
 export const assets = Object.freeze([
   'index.html', 'help.html', 'style.css', 'app.mjs', 'model.mjs', 'serial.mjs', 'save.mjs',
-  'sliders.mjs', 'config-file.mjs', 'release.mjs', 'firmware-package.mjs',
+  'boost-presets.mjs', 'sliders.mjs', 'config-file.mjs', 'release.mjs', 'firmware-package.mjs',
   'raw-firmware.mjs', 'firmware-picker.mjs',
   'usb-update.html', 'usb-update-page.mjs', 'usb-updater.mjs',
   'usb-install.html', 'usb-install-page.mjs', 'factory-package.mjs', 'factory-installer.mjs',

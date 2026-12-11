@@ -1,8 +1,9 @@
 import {readReply,messages} from './model.mjs';
 export class Usb {
+  constructor({port=null}={}){this.selectedPort=port;}
   async open(receive,lost){
     if(!globalThis.navigator?.serial)throw Error('请使用支持Web Serial的桌面Chrome或Edge，并从localhost或HTTPS打开');
-    this.closing=false;this.port=await navigator.serial.requestPort();
+    this.closing=false;this.port=this.selectedPort||await navigator.serial.requestPort();
     try{
       await this.port.open({baudRate:115200});
       await this.port.setSignals({dataTerminalReady:true,requestToSend:false});
@@ -26,11 +27,12 @@ export const BLE_UUIDS=Object.freeze({
   tx:'c0de0003-1210-4000-8000-000000000003'
 });
 export class Ble {
+  constructor({device=null,disconnectOnClose=true}={}){this.selectedDevice=device;this.disconnectOnClose=disconnectOnClose;}
   async open(receive,lost){
     if(!globalThis.navigator?.bluetooth)throw Error('请用支持Web Bluetooth的Chrome/Edge，从localhost或HTTPS打开');
     this.closing=false;
     // The dedicated identity advertises this UUID and the saved custom alias.
-    this.device=await navigator.bluetooth.requestDevice({filters:[{services:[BLE_UUIDS.service]}],optionalServices:[BLE_UUIDS.service]});
+    this.device=this.selectedDevice||await navigator.bluetooth.requestDevice({filters:[{services:[BLE_UUIDS.service]}],optionalServices:[BLE_UUIDS.service]});
     this.onLost=()=>{if(!this.closing)lost(Error('蓝牙调参连接已断开；请检查App输出状态'));};
     this.device.addEventListener('gattserverdisconnected',this.onLost);
     try{
@@ -51,7 +53,8 @@ export class Ble {
     if(this.closing)return;this.closing=true;
     this.tx?.removeEventListener('characteristicvaluechanged',this.onValue);
     this.device?.removeEventListener('gattserverdisconnected',this.onLost);
-    this.device?.gatt.disconnect();
+    if(this.disconnectOnClose)this.device?.gatt.disconnect();
+    else if(this.device?.gatt.connected)try{await this.tx?.stopNotifications();}catch{}
   }
 }
 export class Client {

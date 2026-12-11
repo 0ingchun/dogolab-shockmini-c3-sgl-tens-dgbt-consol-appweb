@@ -3,12 +3,15 @@ import {firmwarePicker} from './firmware-picker.mjs';
 import {UsbUpdater} from './usb-updater.mjs';
 import {Client,Usb} from './serial.mjs';
 import {clearParameters} from './save.mjs';
+import {mountUpgradeBackup} from './upgrade-backup.mjs';
 let pendingClear=false;
 const $=id=>document.getElementById(id);
 let pkg=null,transport=null,updater=null,busy=false,logs=[],picker=null;
+const backup=mountUpgradeBackup(()=>act(()=>backup.capture(new Usb())));
 function log(value){logs.push({time:new Date().toISOString(),message:String(value)});if(logs.length>500)logs.shift();$('updateLog').textContent=logs.map(x=>`${x.time} ${x.message}`).join('\n');}
 function message(value){$('message').textContent=value;log(value);}
 function render(){
+  backup.setDisabled(busy||!!transport);
   $('usbBin').disabled=busy||!pkg;
   $('clearAfterUsb').disabled=busy||!!transport||!pendingClear;
   const supported=!!navigator.serial&&isSecureContext;
@@ -30,6 +33,7 @@ $('connectUpdate').onclick=()=>act(async()=>{
   // Obtain the port directly in the user gesture; all code is served locally.
   const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
   try{
+    if(backup.enabled)await backup.capture(new Usb({port}));
     const {ESPLoader,Transport}=await import('./vendor/esptool-js-0.7.1.js');
     transport=new Transport(port,false);
     const loader=new ESPLoader({transport,baudrate:115200,terminal:{clean(){},write:log,writeLine:log},debugLogging:false});

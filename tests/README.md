@@ -6,6 +6,7 @@
 - `config18.test.mjs`：可调低电量阈值、0秒超时、默认恢复解除暂停、重启顺序及两组Boost快捷配置。
 - `ble_ota.test.mjs`：模拟 OTA 鉴权、分包、错误及取消。
 - `static_site.test.mjs`：静态资源和 GitHub Pages 子路径兼容性。
+- `upgrade_backup.test.mjs`：升级配置导出只读命令、当前RAM与保存状态、不完整数据拒绝、排除密钥/绑定、USB同端口交接、BLE复用连接。`backup-fixture.mjs`仅为合成设备状态，不包含实板信息。
 - `privacy.test.mjs`：个人路径、令牌格式、实测地址检查及第三方依赖校验。
 - `factory_install.test.mjs`：合成首刷包、固定分区/校验检查、只读识别、双重清空确认、整片擦除及四区段校验、错误芯片/容量/安全状态拒绝。`factory-fixture.mjs`不是真实设备固件。
 

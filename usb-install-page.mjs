@@ -1,12 +1,16 @@
 import {PACKAGE_LIMIT} from './firmware-package.mjs';
 import {parseFactoryPackage} from './factory-package.mjs';
 import {FactoryInstaller} from './factory-installer.mjs';
+import {Usb} from './serial.mjs';
+import {mountUpgradeBackup} from './upgrade-backup.mjs';
 const $=id=>document.getElementById(id);
 let pkg=null,transport=null,installer=null,info=null,busy=false,reading=false,generation=0,logs=[];
+const backup=mountUpgradeBackup(()=>act(()=>backup.capture(new Usb())));
 function log(value){logs.push({time:new Date().toISOString(),message:String(value)});if(logs.length>500)logs.shift();$('factoryOutput').textContent=logs.map(x=>`${x.time} ${x.message}`).join('\n');}
 function message(value){$('factoryMessage').textContent=value;log(value);}
 function render(){
  const locked=busy||!!transport;
+ backup.setDisabled(locked);
  for(const id of ['factoryFile','factoryBoard','factoryPower'])$(id).disabled=locked;
  $('factoryErase').disabled=busy||!!installer?.started;
  $('factoryConnect').disabled=locked||reading||!pkg||!navigator.serial||!isSecureContext||!$('factoryBoard').checked||!$('factoryPower').checked;
@@ -32,6 +36,7 @@ $('factoryConnect').onclick=()=>act(async()=>{
  $('factoryErase').checked=false;
  const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
  try{
+  if(backup.enabled)await backup.capture(new Usb({port}));
   const {ESPLoader,Transport}=await import('./vendor/esptool-js-0.7.1.js');transport=new Transport(port,false);
   const loader=new ESPLoader({transport,baudrate:115200,terminal:{clean(){},write:log,writeLine:log},debugLogging:false});
   await loader.main('usb_reset');installer=new FactoryInstaller(loader,message);info=await installer.inspect(pkg);

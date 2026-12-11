@@ -2,6 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>新设备首次烧录 · DOGOLAB C3</title><link rel="stylesheet" href="style.css"><style>main{max-width:960px}a{color:#79ebc1}input[type=checkbox]{width:auto}.checks label{display:block;margin:1rem 0}.warning{border:1px solid #f09660;padding:1rem;border-radius:12px;color:#ffd0aa}.readout,pre{white-space:pre-wrap;overflow-wrap:anywhere}pre{max-height:300px;overflow:auto}progress{width:100%}table{width:100%}th,td{text-align:left;padding:.4rem}</style></head>
 <body><main>
 <header><div><p class="eyebrow">DOGOLAB · C3 FACTORY INSTALL</p><h1>新设备／空芯片首次烧录</h1><nav><a href="usb-update.html">切回保留参数升级</a> · <a href="./">调参页</a></nav></div></header>
+<section id="upgradeBackup" class="panel checks" aria-label="升级前配置备份"></section>
 <p class="warning">此模式会清空整片4MB Flash：旧固件、调参配置、默认备份、绑定与文件系统都会删除，无法撤销。不是普通升级。只适用于电路和引脚匹配的 DOGOLAB C3 板，不支持 C6、其他接线的通用板或原版郊狼。</p>
 <section class="panel"><h2>1. 选择完整首刷包</h2><label for="factoryFile">.dogolab-factory.json（不是普通升级JSON或应用BIN）</label><input id="factoryFile" type="file" accept=".json,application/json"><p id="factoryPackage" class="readout">尚未选择。文件仅在本地校验，不上传服务器。</p>
 <table><thead><tr><th>区段</th><th>地址</th></tr></thead><tbody><tr><td>bootloader.bin</td><td>0x0000</td></tr><tr><td>partitions.bin</td><td>0x8000</td></tr><tr><td>firmware.bin</td><td>0x10000</td></tr><tr><td>boot_app0.bin</td><td>0xE000</td></tr></tbody></table>

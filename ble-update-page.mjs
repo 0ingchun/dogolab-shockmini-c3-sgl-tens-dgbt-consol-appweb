@@ -1,11 +1,15 @@
 import {downloadAppBin} from './firmware-package.mjs';
 import {firmwarePicker} from './firmware-picker.mjs';
 import {BleOta,OTA_UUIDS} from './ble-ota.mjs';
+import {Ble,BLE_UUIDS} from './serial.mjs';
+import {mountUpgradeBackup} from './upgrade-backup.mjs';
 const $=id=>document.getElementById(id);
 let pkg=null,device=null,ota=null,busy=false,uploading=false,preparing=false,cancelRequested=false,picker=null;
+const backup=mountUpgradeBackup(()=>act(()=>backup.capture(new Ble(device?{device,disconnectOnClose:false}:{}))));
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const message=s=>$('otaMessage').textContent=s;
 function render(){
+ backup.setDisabled(busy||!!ota?.ready);
  $('otaConnect').disabled=busy||!!device||!pkg||!$('otaConfirm').checked||!navigator.bluetooth||!isSecureContext;
  $('otaUpload').disabled=busy||!ota?.pkg||ota.ready;$('otaReboot').disabled=busy||!ota?.ready;
  $('otaCancel').disabled=!uploading;$('otaDisconnect').disabled=busy||!device;
@@ -31,15 +35,18 @@ async function attach(selected){
 }
 $('otaConnect').onclick=()=>act(async()=>{
  try{
-  device=await navigator.bluetooth.requestDevice({filters:[{services:[OTA_UUIDS.advertised]}],optionalServices:[OTA_UUIDS.service]});
+  device=await navigator.bluetooth.requestDevice({filters:[{services:[OTA_UUIDS.advertised]}],optionalServices:[OTA_UUIDS.service,BLE_UUIDS.service]});
   const selected=device;
   device.addEventListener('gattserverdisconnected',()=>{if(device!==selected)return;if(ota)ota.cancel();ota=null;if(!preparing)device=null;$('otaDevice').textContent=preparing?'预擦除重启中…':'已断开';render();});
   await attach(device);message('升级检查通过，尚未写入。请在30秒内开始升级。');
  }catch(e){disconnect();throw e;}
 });
 $('otaUpload').onclick=()=>act(async()=>{if(!confirm(`通过蓝牙升级为 ${pkg.version}？\n${$('otaBattery').checked?'要求电量大于50%':'已关闭电量门槛，请保持供电'}\n${$('otaClear').checked?'将清除调参配置和默认备份（不可撤销）':'保留参数'}\n升级期间停止输出。`))return;
- uploading=true;cancelRequested=false;preparing=true;render();const selected=device;
+ uploading=true;cancelRequested=false;render();const selected=device;
  try{
+  if(backup.enabled)await backup.capture(new Ble({device:selected,disconnectOnClose:false}));
+  if(cancelRequested)throw Error('已取消，未开始预擦除');
+  preparing=true;
   // Reauthorize in case the user spent more than 30 seconds reading the page.
   await ota.authorize(pkg,options());
   if(cancelRequested)throw Error('已取消，未开始预擦除');

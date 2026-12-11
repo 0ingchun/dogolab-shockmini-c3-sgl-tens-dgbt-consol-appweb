@@ -14,6 +14,13 @@ import {MAX_DUTY_PERCENT,frequencyHz} from '../model.mjs';
 import {toBase,fromBase,convertUnit,configExport} from '../config-file.mjs';
 import {CONFIG_V8_BROKEN_FIRMWARE} from '../model.mjs';
 
+test('config22 remains writable after indicator gate fix',()=>{
+  for(const mode of ['full','bench']){
+    const r=fullReply('status',{protocol:13,firmware:`2026-12-11-${mode}-config-22-ble5-dglab3`,build_mode:mode==='full'?'production':'held_key_bench',system:systemProfile(2290,2880,300,undefined,24,15,1)});
+    assert.equal(compatibility(readReply('BOOST '+JSON.stringify(r))).kind,'full');
+  }
+});
+
 test('config16 remains writable after OTA indicator firmware release',()=>{
   for(const mode of ['full','bench']){
     const r=fullReply('status',{protocol:12,firmware:`2026-12-09-${mode}-config-16-ble5-dglab3`});

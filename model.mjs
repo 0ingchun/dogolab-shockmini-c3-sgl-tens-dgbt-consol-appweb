@@ -20,10 +20,10 @@ export const CONFIG_CURRENT_FIRMWARE=RELEASE.production;
 export const CONFIG_CURRENT_BENCH_FIRMWARE=RELEASE.bench;
 export const WEB_VERSION=RELEASE.webVersion;
 export {RELEASE};
-function previousReferenceFirmware(info){return info?.protocol===13&&/^2026-12-11-(full|bench)-config-(19|20|21)-ble5-dglab3$/.test(info.firmware);}
+function previousReferenceFirmware(info){return info?.protocol===13&&/^2026-12-11-(full|bench)-config-(19|20|21|22|23)-ble5-dglab3$/.test(info.firmware);}
 export function supportsShutdown(info){return previousReferenceFirmware(info)||(info?.protocol===RELEASE.serialProtocol&&[RELEASE.production,RELEASE.bench].includes(info.firmware));}
 export function supportsReferenceBridge(info){return supportsShutdown(info)&&info?.bridge?.reference_profile===1;}
-export function supportedFirmwareText(){return `完整配套正式版：${RELEASE.production}；测试版：${RELEASE.bench}。调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容已识别的config-10–21已有功能；设备关机需config-19，原机实测脉冲组还需设备回报reference_profile=1。未知版本禁止写入，旧版仅按兼容策略开放功能；网页刷新不升级固件。`;}
+export function supportedFirmwareText(){return `完整配套正式版：${RELEASE.production}；测试版：${RELEASE.bench}。调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容已识别的config-10–23已有功能；设备关机需config-19，原机实测脉冲组还需设备回报reference_profile=1。未知版本禁止写入，旧版仅按兼容策略开放功能；网页刷新不升级固件。`;}
 export function systemProfile(battery_empty_adc=2290,battery_full_adc=2880,boot_timeout_s=300,led_brightness_pct=undefined,led_brightness=undefined,battery_warning_pct=undefined,battery_shutdown_pct=undefined){
   const s={battery_empty_adc:Number(battery_empty_adc),battery_full_adc:Number(battery_full_adc),boot_timeout_s:Number(boot_timeout_s)};
   if(!Object.values(s).every(Number.isInteger)||s.battery_empty_adc<0||s.battery_full_adc>4095||s.battery_empty_adc>=s.battery_full_adc)throw Error('电量校准须为ADC整数：0 ≤ 空电值 < 满电值 ≤ 4095');
@@ -55,7 +55,7 @@ export function frequencyHz(khz){
   return rounded;
 }
 export function compatibility(info){
-  if(previousReferenceFirmware(info))return {kind:'full',text:'兼容config-19/20/21既有功能；半微秒脉宽精度及重复帧并发修正需config-22'};
+  if(previousReferenceFirmware(info))return {kind:'full',text:/-config-(22|23)-/.test(info.firmware)?'兼容config-22/23；重连空白帧误判为播放间隙的修正需config-24':'兼容config-19/20/21既有功能；半微秒脉宽精度及重复帧并发修正需config-22'};
   if(info?.protocol===13&&/^2026-12-10-(full|bench)-config-18-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-18已有功能；设备关机需升级config-19'};
   if(!info)return {kind:'unknown',text:'尚未读取设备版本'};
   if(info.protocol===12&&/^2026-12-09-(full|bench)-config-(16|17)-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-16/17：电量阈值与设备重启需升级config-18'};

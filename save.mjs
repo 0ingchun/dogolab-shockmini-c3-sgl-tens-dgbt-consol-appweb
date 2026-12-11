@@ -1,4 +1,4 @@
-import {profile,bridgeProfile,components,setCommand,bridgeCommand,compatibility,systemProfile,radioProfile,radioCommand} from './model.mjs';
+import {profile,bridgeProfile,components,setCommand,bridgeCommand,compatibility,systemProfile,radioProfile,radioCommand,supportsShutdown,supportsReferenceBridge} from './model.mjs';
 export function sameBridge(a,b){return !!b&&['mode','width100_us','phase_start_us','pair_interval_ms'].every(k=>a[k]===b[k])&&Math.abs(a.burst_coefficient-b.burst_coefficient)<1e-5;}
 export function sameSystem(a,b){return !!b&&Object.keys(a).every(k=>a[k]===b[k]);}
 export function sameConfig(r,p,b,c,s,radio,paw){return r.hz===p.hz&&Math.abs(r.start_pct-p.first)<1e-5&&Math.abs(r.end_pct-p.last)<1e-5&&sameBridge(b,r.bridge)&&r.components&&Object.keys(c).every(k=>Math.abs(c[k]-r.components[k])<=Math.max(1e-5,Math.abs(c[k])*1e-7))&&(!s||sameSystem(s,r.system))&&(!radio||sameSystem(radio,r.radio))&&(paw===undefined||r.paw?.enabled===paw);}
@@ -8,6 +8,7 @@ export const recordDefault=(client,p,b,c,s,radio,paw)=>configureAll(client,p,b,c
 async function configureAll(client,p,b,c,s,radio,paw,persist){
   // Validate everything before the first command. Never reset the chip on UI errors.
   profile(p.hz,p.first,p.last);bridgeProfile(b.width100_us,b.phase_start_us,b.pair_interval_ms,b.burst_coefficient,b.mode);
+  if(b.mode===2&&!supportsReferenceBridge(client.last))throw Error('当前固件没有原机实测脉冲组能力；未发送参数，请升级并重新读取');
   components(c.inductor_uh,c.output_cap_uf,c.input_cap_uf);
   if(compatibility(client.last).kind!=='full')throw Error('请先刷入正式调参固件 full-config-10；旧版仅支持读取和暂停');
   if(typeof paw!=='boolean')throw Error('缺少内置爪印设置，未发送');
@@ -78,5 +79,14 @@ export async function restartDevice(client){
   const stopped=await client.request('BOOSTSTOP');if(!stopped.hold)throw Error('设备未确认停止，未重启');
   const reply=await client.request('DEVICERESTART');
   if(!reply.hold||reply.message!=='device_restart_scheduled')throw Error('设备未确认重启');
+  await client.close();return reply;
+}
+
+export async function shutdownDevice(client){
+  if(!supportsShutdown(client?.last))throw Error('关机需要配套config-19或更新固件');
+  const stopped=await client.request('BOOSTSTOP');
+  if(!stopped.hold)throw Error('设备未确认停止，未关机');
+  const reply=await client.request('DEVICESHUTDOWN');
+  if(!reply.ok||!reply.hold||reply.message!=='device_shutdown_scheduled')throw Error('设备未确认关机');
   await client.close();return reply;
 }

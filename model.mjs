@@ -20,6 +20,10 @@ export const CONFIG_CURRENT_FIRMWARE=RELEASE.production;
 export const CONFIG_CURRENT_BENCH_FIRMWARE=RELEASE.bench;
 export const WEB_VERSION=RELEASE.webVersion;
 export {RELEASE};
+function previousReferenceFirmware(info){return info?.protocol===13&&/^2026-12-11-(full|bench)-config-(19|20|21)-ble5-dglab3$/.test(info.firmware);}
+export function supportsShutdown(info){return previousReferenceFirmware(info)||(info?.protocol===RELEASE.serialProtocol&&[RELEASE.production,RELEASE.bench].includes(info.firmware));}
+export function supportsReferenceBridge(info){return supportsShutdown(info)&&info?.bridge?.reference_profile===1;}
+export function supportedFirmwareText(){return `完整配套正式版：${RELEASE.production}；测试版：${RELEASE.bench}。调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容已识别的config-10–21已有功能；设备关机需config-19，原机实测脉冲组还需设备回报reference_profile=1。未知版本禁止写入，旧版仅按兼容策略开放功能；网页刷新不升级固件。`;}
 export function systemProfile(battery_empty_adc=2290,battery_full_adc=2880,boot_timeout_s=300,led_brightness_pct=undefined,led_brightness=undefined,battery_warning_pct=undefined,battery_shutdown_pct=undefined){
   const s={battery_empty_adc:Number(battery_empty_adc),battery_full_adc:Number(battery_full_adc),boot_timeout_s:Number(boot_timeout_s)};
   if(!Object.values(s).every(Number.isInteger)||s.battery_empty_adc<0||s.battery_full_adc>4095||s.battery_empty_adc>=s.battery_full_adc)throw Error('电量校准须为ADC整数：0 ≤ 空电值 < 满电值 ≤ 4095');
@@ -51,13 +55,15 @@ export function frequencyHz(khz){
   return rounded;
 }
 export function compatibility(info){
+  if(previousReferenceFirmware(info))return {kind:'full',text:'兼容config-19/20/21既有功能；半微秒脉宽精度及重复帧并发修正需config-22'};
+  if(info?.protocol===13&&/^2026-12-10-(full|bench)-config-18-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-18已有功能；设备关机需升级config-19'};
   if(!info)return {kind:'unknown',text:'尚未读取设备版本'};
   if(info.protocol===12&&/^2026-12-09-(full|bench)-config-(16|17)-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-16/17：电量阈值与设备重启需升级config-18'};
   if(info.protocol===11&&/^2026-12-09-(full|bench)-config-15-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-15：亮度仍为旧百分比；免密OTA和清除参数需新版固件'};
-  if(info.protocol===11&&[CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:'兼容config-14：支持完整调参、亮度与BLE OTA 2'};
+  if(info.protocol===11&&[CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:'兼容config-14：支持完整调参与亮度；蓝牙升级需先USB更新到config-16或更新'};
   if(info.protocol===RELEASE.serialProtocol&&[CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`版本匹配：${info.firmware===CONFIG_CURRENT_FIRMWARE?'正常按键正式版':'按键保持测试版'}，亮度设置与 BLE OTA ${RELEASE.otaProtocol}`};
-  if(info.protocol===11&&[CONFIG_OTA2_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`兼容config-13：${info.firmware===CONFIG_OTA2_FIRMWARE?'正常按键正式版':'按键保持测试版'}，支持指示灯亮度与 BLE OTA 2（重启预擦除）`};
-  if(info.protocol===11&&[CONFIG_LED_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`版本匹配：${info.firmware===CONFIG_LED_FIRMWARE?'正常按键正式版':'按键保持测试版'}，支持指示灯亮度设置；请USB升级config-13后再使用BLE OTA`};
+  if(info.protocol===11&&[CONFIG_OTA2_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`兼容config-13：${info.firmware===CONFIG_OTA2_FIRMWARE?'正常按键正式版':'按键保持测试版'}，支持指示灯亮度；蓝牙升级需先USB更新到config-16或更新`};
+  if(info.protocol===11&&[CONFIG_LED_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`版本匹配：${info.firmware===CONFIG_LED_FIRMWARE?'正常按键正式版':'按键保持测试版'}，支持指示灯亮度设置；请USB升级config-16或更新后再使用BLE OTA`};
   if(info.protocol===10&&[CONFIG_OTA_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:`版本匹配：${info.firmware===CONFIG_OTA_FIRMWARE?'正常按键正式版':'按键保持测试版'}，支持 BLE OTA 1 和独立蓝牙调参`};
   if(info.protocol===8&&info.firmware===CONFIG_V8_BROKEN_FIRMWARE)return {kind:'readonly',text:'full-config-8存在PWM初始化错误：仅允许读取/暂停，请升级full-config-8.1'};
   if(info.protocol===10&&[CONFIG_FIRMWARE,CONFIG_BENCH_FIRMWARE].includes(info.firmware))return {kind:'full',text:info.firmware===CONFIG_BENCH_FIRMWARE?'版本匹配：按键保持测试版（忽略按键开关机），支持独立蓝牙调参':'版本匹配：正式版（正常长按开关机），支持独立蓝牙调参'};
@@ -72,12 +78,14 @@ export const LEGACY_FIRMWARE='2026-12-07-bench-serial-boost-1';
 // Historical RMT parameter sets, not the earlier alternating-polarity engine.
 export const BRIDGE_PRESETS=Object.freeze({
   rmt040:Object.freeze({label:'旧版 RMT 0.4.0',...bridgeProfile(100,500,1,15)}),
-  rmt041:Object.freeze({label:'新版 RMT 0.4.1（当前默认）',...bridgeProfile(150,500,1,7.5)}),
+  rmt041:Object.freeze({label:'RMT 0.4.1 平方根近似（兼容默认）',...bridgeProfile(150,500,1,7.5)}),
+  measured:Object.freeze({label:'原机实测脉冲组（默认平衡160）',...bridgeProfile(150,500,1,7.5,2)}),
   legacy020:Object.freeze({label:'早期 0.2.0 交替复现（10 ms周期时同极性50 Hz）',...bridgeProfile(100,500,1,15,1)})
 });
 export function bridgeProfile(width100_us,phase_start_us,pair_interval_ms,burst_coefficient,mode=0){
   const p={width100_us:Number(width100_us),phase_start_us:Number(phase_start_us),pair_interval_ms:Number(pair_interval_ms),burst_coefficient:Number(burst_coefficient),mode:Number(mode)};
-  if(![0,1].includes(p.mode))throw Error('未知H桥驱动模式');
+  if(![0,1,2].includes(p.mode))throw Error('未知H桥驱动模式');
+  if(p.mode===2&&(p.width100_us!==150||p.phase_start_us!==500||p.pair_interval_ms!==1||p.burst_coefficient!==7.5))throw Error('原机实测模式固定150 / 500 / 1；数量按实测分界，系数7.5仅为兼容占位');
   if(p.mode===1&&(p.width100_us!==100||p.phase_start_us!==500||p.pair_interval_ms!==1||p.burst_coefficient!==15))throw Error('交替复现模式使用固定历史参数100 / 500 / 1 / 15');
   if(!Number.isInteger(p.width100_us)||p.width100_us<1||p.width100_us>200)throw Error('等级100每相脉宽须为1–200 µs整数');
   if(!Number.isInteger(p.pair_interval_ms)||p.pair_interval_ms<1||p.pair_interval_ms>10)throw Error('脉冲对起点间隔须为1–10 ms整数');
@@ -85,21 +93,28 @@ export function bridgeProfile(width100_us,phase_start_us,pair_interval_ms,burst_
   if(!Number.isFinite(p.burst_coefficient)||p.burst_coefficient<0.001||p.burst_coefficient>31)throw Error('脉冲组数系数须为0.001–31');
   return p;
 }
-export function bridgeCommand(p){bridgeProfile(p.width100_us,p.phase_start_us,p.pair_interval_ms,p.burst_coefficient,p.mode);return `BRIDGESET ${p.width100_us} ${p.phase_start_us} ${p.pair_interval_ms} ${p.burst_coefficient}${p.mode===1?' 1':''}`;}
-export function bridgePreview(p,level=100,periodMs=100){
-  const width=level===0?0:Math.max(1,Math.floor((level*p.width100_us+50)/100));
+export function bridgeCommand(p){bridgeProfile(p.width100_us,p.phase_start_us,p.pair_interval_ms,p.burst_coefficient,p.mode);return `BRIDGESET ${p.width100_us} ${p.phase_start_us} ${p.pair_interval_ms} ${p.burst_coefficient}${p.mode?' '+p.mode:''}`;}
+export function bridgePreview(p,level=100,periodMs=100,halfUs=true){
+  const scale=p.mode===2&&halfUs?2:1;
+  const width=level===0?0:Math.max(1,Math.floor((level*p.width100_us*scale+50)/100))/scale;
   const count=Math.fround(Math.fround(Math.sqrt(Math.fround(periodMs/1000)))*Math.fround(p.burst_coefficient));
-  const pairs=Math.min(31,Math.max(1,Math.floor(count)),Math.floor(periodMs/p.pair_interval_ms));
+  const pairs=p.mode===2?referencePairs(periodMs):Math.min(31,Math.max(1,Math.floor(count)),Math.floor(periodMs/p.pair_interval_ms));
   return {width,deadUs:p.phase_start_us-width,quietUs:p.pair_interval_ms*1000-p.phase_start_us-width,pairs:width?pairs:0};
+}
+// Adjacent encoded-period boundaries measured on FW12 with default BF160.
+// Monotonic interpolation between boundaries, not a recovered vendor formula.
+export function referencePairs(periodMs){
+  if(!Number.isInteger(periodMs)||periodMs<10||periodMs>1000)return 0;
+  return 1+[51,110,230,465,820].filter(t=>periodMs>=t).length;
 }
 export function components(inductor_uh=0,output_cap_uf=0,input_cap_uf=0){
   const c={inductor_uh:Number(inductor_uh),output_cap_uf:Number(output_cap_uf),input_cap_uf:Number(input_cap_uf)};
   if(!Object.values(c).every(v=>Number.isFinite(v)&&v>=0&&v<=1000000))throw Error('电感、电容记录须为0–1000000；0表示未填写');
   return c;
 }
-export function bridgeTimeline(p,level=100,periodMs=10){
+export function bridgeTimeline(p,level=100,periodMs=10,halfUs=true){
   if(!Number.isInteger(level)||level<0||level>100||!Number.isInteger(periodMs)||periodMs<1||periodMs>1000)throw Error('预览等级为0–100，周期为1–1000 ms整数');
-  const s=bridgePreview(p,level,periodMs),events=[];
+  const s=bridgePreview(p,level,periodMs,halfUs),events=[];
   for(let cycle=0;cycle<2;cycle++)for(let index=0;index<s.pairs;index++){
     const t=cycle*periodMs*1000+index*p.pair_interval_ms*1000;
     if(p.mode===1)events.push({start:t,width:s.width,polarity:(cycle*s.pairs+index)%2?1:-1});
@@ -133,14 +148,14 @@ export function readReply(line){
   const v5=r.protocol===5&&r.firmware===CONFIG_V5_FIRMWARE;
   const v6=r.protocol===6&&r.firmware===CONFIG_V6_FIRMWARE;
   const v7=r.protocol===7&&r.firmware===CONFIG_V7_FIRMWARE;
-  const v13=r.protocol===13&&[CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware);
+  const v13=supportsShutdown(r)||(r.protocol===13&&/^2026-12-10-(full|bench)-config-18-ble5-dglab3$/.test(r.firmware));
   const v12=v13||(r.protocol===12&&/^2026-12-09-(full|bench)-config-(16|17)-ble5-dglab3$/.test(r.firmware));
   const v15=r.protocol===11&&/^2026-12-09-(full|bench)-config-15-ble5-dglab3$/.test(r.firmware);
   const v11=v15||(r.protocol===11&&[CONFIG_LED_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware));
   const v10=v12||v11||(r.protocol===10&&[CONFIG_FIRMWARE,CONFIG_BENCH_FIRMWARE,CONFIG_OTA_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE].includes(r.firmware));
   const v9=v10||(r.protocol===9&&r.firmware===CONFIG_V9_FIRMWARE);
   if(v10){
-    const expected=[CONFIG_BENCH_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware)||/^2026-12-09-bench-config-(15|16|17)-ble5-dglab3$/.test(r.firmware)?'held_key_bench':'production';
+    const expected=(v13&&r.firmware.includes('-bench-'))||[CONFIG_BENCH_FIRMWARE,CONFIG_OTA_BENCH_FIRMWARE,CONFIG_LED_BENCH_FIRMWARE,CONFIG_OTA2_BENCH_FIRMWARE,CONFIG_MAINTENANCE_BENCH_FIRMWARE,CONFIG_CURRENT_BENCH_FIRMWARE].includes(r.firmware)||/^2026-12-09-bench-config-(15|16|17)-ble5-dglab3$/.test(r.firmware)?'held_key_bench':'production';
     if(r.build_mode!==expected||!r.debug_ble||!['ready','advertising','connected'].every(k=>typeof r.debug_ble[k]==='boolean')||!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(r.debug_ble.address))throw Error('缺少有效的测试/正式版或独立蓝牙入口读回');
   }
   const v8=v9||(r.protocol===8&&(r.firmware===CONFIG_V8_FIRMWARE||r.firmware===CONFIG_V8_BROKEN_FIRMWARE));

@@ -1,5 +1,6 @@
 import {profile,sample,resolution,bridgeProfile,bridgeTimeline,components,BRIDGE_PRESETS,WEB_VERSION,CONFIG_FIRMWARE,compatibility,frequencyHz,systemProfile,radioProfile,TX_POWERS} from './model.mjs';
-import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,restartDevice,sameBridge,sameConfig} from './save.mjs';
+import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,restartDevice,shutdownDevice,sameBridge,sameConfig} from './save.mjs';
+import {supportsShutdown,supportedFirmwareText,supportsReferenceBridge} from './model.mjs';
 import {FAULTS,faultInfo} from './model.mjs';
 import {Usb,Ble,Client} from './serial.mjs';
 import {mountSliders,bindWheel} from './sliders.mjs';
@@ -84,6 +85,7 @@ function render(){
   $('restoreDefault').disabled=$('saveAll').disabled||!state?.defaults?.available;
   $('clearParameters').disabled=$('saveAll').disabled||state?.protocol<12;
   $('restartDevice').disabled=$('saveAll').disabled||state?.protocol<13;
+  $('shutdownDevice').disabled=$('saveAll').disabled||!supportsShutdown(state);
   for(const id of thresholdFields)$(id).disabled=busy||(ready&&state.protocol<13);
   $('thresholdSupport').textContent=ready&&state.protocol<13?'该固件不支持可调阈值，请升级config-18。':'报警默认15%；关机默认1%，连续低于或等于关机阈值10秒后关机。';
   $('defaultState').textContent=!ready?'默认参数备份：尚未读取':!state.defaults?'旧固件未提供独立默认参数备份':!state.defaults.available?'尚未记录默认参数。建议先记录一份，再开始调参。':state.defaults.matches?'默认参数已备份；设备当前参数与备份一致。':'默认参数已备份；设备当前参数与备份不同，可恢复。';
@@ -102,8 +104,9 @@ function render(){
   $('systemSupport').textContent=!ready?'尚未读取':state.protocol>=6?'当前固件已支持':'当前固件不支持';
   $('ledDevice').textContent=ready&&state.protocol>=12?`设备读回：${state.system.led_brightness} / 255；出厂值24。0关闭全部指示灯。`:legacyLed?`旧固件读回：${state.system.led_brightness_pct}%；100%相当于新版24/255。升级会保留近似亮度。`:'0–255，出厂24；需配套新版固件，网页不会自行升级设备。';
   for(const id of fields)$(id).disabled=busy;
-  for(const id of bridgeFields)$(id).disabled=busy||bridgeMode===1;
+  for(const id of bridgeFields)$(id).disabled=busy||bridgeMode!==0;
   document.querySelectorAll('[data-bridge-preset]').forEach(b=>b.disabled=busy);
+  $('bridgeMeasured').disabled=busy||(ready&&!supportsReferenceBridge(state));
   document.querySelectorAll('[data-frequency],[data-boost-preset]').forEach(b=>b.disabled=busy);
   $('link').textContent=ready?transportKind+'已连接':busy?'处理中…':'未连接';
   $('hold').textContent=!ready?'未知':state.hold?'输出已锁定':state.wait_fresh_frame?'等待App新波形':'由App控制';
@@ -113,7 +116,7 @@ function render(){
   const compatible=compatibility(observedIdentity);
   $('compatibility').textContent=compatible.text+(observedIdentity&&!ready?'（当前未连接或回复未通过校验；仅显示上次自报版本）':'');
   $('compatibility').dataset.kind=compatible.kind;
-  $('expectedVersion').textContent=`配套正式固件：${RELEASE.production}；调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容config-10–15已有功能；网页刷新不会自动升级固件。`;
+  $('expectedVersion').textContent=supportedFirmwareText();
   const v=ready?state.versions:null;
   $('protocolVersions').textContent=v?`BLE配置 ${v.ble_config} · ${v.ble_stack}\nDG-LAB协议 ${v.dglab_protocol} · 爪印协议 ${v.paw_protocol}`:'蓝牙与DG-LAB协议版本：尚未读取或旧固件未上报。';
   $('resumeHint').textContent=ready&&compatibility(state).kind!=='full'?'旧版固件只开放读取和暂停，不能自动应用或保存。':'修改后自动应用RAM；“保存”写开机配置，“记录为默认参数”写独立备份。App持续发帧时，新参数可继续输出。恢复默认后保持暂停、不自动保存；确认后点击“保存”。爪印玩法须先暂停。';
@@ -127,6 +130,7 @@ function render(){
   const b=ready?state.bridge:null;
   $('bridgeDevice').textContent=b?`设备读回：每相 ${b.width100_us} µs（等级100），两相起点相隔 ${b.phase_start_us} µs\n脉冲对起点间隔 ${b.pair_interval_ms} ms，组数系数 ${b.burst_coefficient} · ${state.persistent?'已掉电保存':'未掉电保存'}`:'尚无有效H桥读回；预览不会写入硬件。';
   if(b?.mode===1)$('bridgeDevice').textContent='设备读回：早期交替复现模式，100 µs单极性脉冲、逐脉冲换向、组数系数15、组内最小间隔1 ms。相起点500 µs参数在本模式不用于生成另一相；不是固定50 Hz。';
+  if(b?.mode===2)$('bridgeDevice').textContent=`设备读回：原机实测脉冲组，150 µs / 相起点500 µs / 对间隔1 ms；数量使用实测分界，系数7.5不参与计算。${state.persistent?'已掉电保存':'未掉电保存'}。`;
   $('storageState').textContent=!ready?'尚未读回':state.protocol<5?'旧版不支持':state.persistent?'设备当前配置已保存':state.has_saved?'当前RAM配置未保存':'尚未保存过';
   const c=ready?state.components:null;
   $('componentDevice').textContent=c?`设备读回：L ${displayNumber(c.inductor_uh)||'未填写'} µH · Cout ${displayNumber(c.output_cap_uf)||'未填写'} µF · Cin ${displayNumber(c.input_cap_uf)||'未填写'} µF\n本次开机来源：${state.boot_source==='saved'?'已保存配置':state.boot_source==='defaults'?'固件默认值':'记录无效，使用默认值'}`:'尚无设备元件记录；0表示未填写。';
@@ -145,11 +149,13 @@ function render(){
   $('batteryTelemetry').textContent=t?`当前编辑校准计算：${calculated}（使用最近ADC采样）\n最近采样：ADC ${t.adc_raw}；GPIO0电压 ${t.adc_pin_mv} mV；电量 ${t.percent}%\n回复时样本年龄 ${t.sample_age_ms} ms（非实时刷新；用“读取全部参数”更新）`:'尚无电量采样。GPIO0毫伏不是电池端电压。';
 }
 function previewBridge(){
-  const key=JSON.stringify([bridgeMode,...[...bridgeFields,'previewPeriod','previewLevel','detailZoom'].map(id=>$(id).value),state?.bridge,$('overviewChart').clientWidth,$('bridgeChart').parentElement.clientWidth]);
+  const key=JSON.stringify([bridgeMode,...[...bridgeFields,'previewPeriod','previewLevel','detailZoom'].map(id=>$(id).value),state?.firmware,state?.bridge,$('overviewChart').clientWidth,$('bridgeChart').parentElement.clientWidth]);
   if(key===lastBridgeKey)return;lastBridgeKey=key;
   try{
     if(!$('previewPeriod').value||!$('previewLevel').value)throw Error('请填写预览周期和等级');
-    const p=editBridge(),period=Number($('previewPeriod').value),level=Number($('previewLevel').value),s=bridgeTimeline(p,level,period);
+    const p=editBridge(),period=Number($('previewPeriod').value),level=Number($('previewLevel').value);
+    const halfUs=!state||Number(state.firmware?.match(/config-(\d+)/)?.[1])>=22;
+    const s=bridgeTimeline(p,level,period,halfUs);
     const ns='http://www.w3.org/2000/svg';
     const svg=(tag,attrs,text)=>{const el=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);if(text!==undefined)el.textContent=text;return el;};
     const overviewWidth=Math.max(300,$('overviewChart').clientWidth),overviewSpan=overviewWidth-100;
@@ -159,13 +165,17 @@ function previewBridge(){
     const zoom=Number($('detailZoom').value),width=Math.max(300,$('bridgeChart').parentElement.clientWidth)*zoom,start=55,span=width-100,endUs=p.pair_interval_ms*1000,scale=span/endUs;
     $('bridgeChart').setAttribute('viewBox',`0 0 ${width} 150`);$('bridgeChart').style.width=`${width}px`;
     const trace=(delay,y,active)=>active&&s.width&&s.pairs?`M${start} ${y+22} H${start+delay*scale} V${y} H${start+(delay+s.width)*scale} V${y+22} H${start+span}`:`M${start} ${y+22} H${start+span}`;
-    $('positivePhase').setAttribute('d',trace(0,20,p.mode===0));$('negativePhase').setAttribute('d',trace(p.mode===1?0:p.phase_start_us,70,true));
+    $('positivePhase').setAttribute('d',trace(0,20,p.mode!==1));$('negativePhase').setAttribute('d',trace(p.mode===1?0:p.phase_start_us,70,true));
     $('pairEnd').setAttribute('x',width-200);$('pairEnd').textContent=`${p.pair_interval_ms} ms（时隙边界）`;
     $('detailCaption').textContent=p.mode===1?'细节为第一个负相脉冲；下一个计划脉冲换为正相。两相起点间隔字段在此模式无效，不会画出不存在的另一相。':'细节为一个完整脉冲对时隙；正负相之间及尾部均为关闭状态。放大后可左右滚动。';
     $('bridgePreview').textContent=`假设周期 ${period} ms、等级 ${level}：每周期 ${s.pairs} ${p.mode===1?'个单相脉冲':'对脉冲'}，每相宽 ${s.width} µs。\n${p.mode===1?'相间隔500 µs不生效；逐个脉冲换向。':`相起点间隔 ${p.phase_start_us} µs；两相间关闭 ${s.deadUs} µs；对内尾部关闭 ${s.quietUs} µs。`}\n组内起点间隔 ${p.pair_interval_ms} ms；组末到下一周期关闭 ${s.groupQuietUs} µs。数量系数 ${p.burst_coefficient} 已反映在总览中（取整、最多31并受周期容量限制）。`;
     $('bridgeDirty').textContent=!state?.bridge?'未应用预览':sameBridge(p,state.bridge)?'与设备一致':'编辑未应用';
     const preset=Object.values(BRIDGE_PRESETS).find(b=>sameBridge(p,b));
     $('bridgePresetName').textContent=`编辑区参数：${preset?.label||'自定义'}。两套RMT预设均为周期内完整双相；选择后会自动应用RAM，不掉电保存。`;
+    if(p.mode===2){
+      $('bridgePreview').textContent=`假设周期 ${period} ms、等级 ${level}：每周期 ${s.pairs} 对；每相宽 ${s.width} µs，相起点500 µs，对起点1 ms。数量使用原机实测分界，不使用平方根系数。\n零等级不输出；组末到下一周期关闭 ${s.groupQuietUs} µs。`;
+      $('bridgePresetName').textContent='原机实测模式：默认平衡160/160/0/0、已测周期编码分界；不是官方完整算法，不保证其他平衡设置相同。固定时序字段不可编辑；选择平方根近似预设可返回自定义。选择后自动应用RAM，不保存。';
+    }
     if(p.mode===1){
       if(period===10&&s.pairs===1)$('bridgePreview').textContent+='\n此例同极性周期20 ms（50 Hz），不是固定50 Hz。';
       $('bridgePresetName').textContent=`编辑区参数：${preset.label}。固定历史参数，仅复现极性交替与50 Hz现象，不恢复旧软件延时、Boost映射或旧固件全部行为。点击任一RMT预设可返回完整双相。`;
@@ -226,6 +236,9 @@ $('clearParameters').onclick=()=>{cancelAuto();if(!confirm('清除本板调参�
 };
 $('restartDevice').onclick=()=>{cancelAuto();if(!confirm('停止输出并重启设备？未保存的RAM修改会丢失，USB/蓝牙将断开。需要保留修改请先取消并点“保存”。'))return;
   act(async()=>{await restartDevice(client);state=null;client=null;autoMessage='设备已接受重启，请稍后重新连接；未发送任何启动输出命令。';notice(autoMessage);});
+};
+$('shutdownDevice').onclick=()=>{cancelAuto();if(!confirm('停止输出并关机？未保存的RAM修改不会保存，蓝牙将断开。按钮被短接或外部供电时可能不会完全断电，但输出保持关闭；再次使用需重新上电。'))return;
+  act(async()=>{await shutdownDevice(client);state=null;client=null;autoMessage='设备已接受关机，输出已停止。若按钮仍短接或外部供电仍在，请解除短接/断电；再次使用需重新上电。';notice(autoMessage);});
 };
 document.querySelectorAll('[data-boost-preset]').forEach(button=>button.onclick=()=>{
   const p=BOOST_PRESETS[button.dataset.boostPreset];

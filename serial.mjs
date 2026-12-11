@@ -1,23 +1,32 @@
 import {readReply,messages} from './model.mjs';
 export class Usb {
-  constructor({port=null}={}){this.selectedPort=port;}
+  constructor({port=null,onWarning=()=>{}}={}){this.selectedPort=port;this.onWarning=onWarning;}
   async open(receive,lost){
     if(!globalThis.navigator?.serial)throw Error('请使用支持Web Serial的桌面Chrome或Edge，并从localhost或HTTPS打开');
-    this.closing=false;this.port=this.selectedPort||await navigator.serial.requestPort();
+    this.closing=false;this.closeTask=null;this.signalWarning='';this.port=this.selectedPort||await navigator.serial.requestPort();
     try{
       await this.port.open({baudRate:115200});
-      await this.port.setSignals({dataTerminalReady:true,requestToSend:false});
+      try{await this.port.setSignals({dataTerminalReady:true,requestToSend:false});}
+      catch(error){
+        const info=this.port.getInfo?.();
+        if(info?.usbVendorId!==0x303a||info.usbProductId!==0x1001||!this.port.readable||!this.port.writable||!['NetworkError','NotSupportedError'].includes(error.name))throw error;
+        this.signalWarning=`USB控制信号未设置：${error.message}；尝试读取固件应答，只有有效应答才确认连接。`;
+        this.onWarning(this.signalWarning);
+      }
       this.writer=this.port.writable.getWriter();this.reader=this.port.readable.getReader();
       this.task=(async()=>{try{while(true){const {value,done}=await this.reader.read();if(done)break;receive(value);}}
         catch(e){if(!this.closing)lost(e);}finally{this.reader.releaseLock();if(!this.closing)lost(Error('USB连接已断开，App可能仍在输出'));}})();
     }catch(e){await this.close();throw e;}
   }
   async write(bytes){await this.writer.write(bytes);}
-  async close(){
-    if(this.closing)return;this.closing=true;
+  close(){
+    if(this.closeTask)return this.closeTask;this.closing=true;
+    this.closeTask=this.closePort();return this.closeTask;
+  }
+  async closePort(){
     try{await this.reader?.cancel();await this.task;}catch{}
     try{this.writer?.releaseLock();}catch{}
-    try{await this.port?.setSignals({dataTerminalReady:false,requestToSend:false});}catch{}
+    if(!this.signalWarning)try{await this.port?.setSignals({dataTerminalReady:false,requestToSend:false});}catch{}
     try{await this.port?.close();}catch{}
   }
 }

@@ -4,9 +4,11 @@ import {UsbUpdater} from './usb-updater.mjs';
 import {Client,Usb} from './serial.mjs';
 import {clearParameters} from './save.mjs';
 import {mountUpgradeBackup} from './upgrade-backup.mjs';
+import {rebootVerified,releaseDownload,bootSummary,c3ResetConstructors,startupHint} from './usb-recovery.mjs';
 let pendingClear=false;
 const $=id=>document.getElementById(id);
 let pkg=null,transport=null,updater=null,busy=false,logs=[],picker=null;
+let receipt=null,bootVerified=false;
 const backup=mountUpgradeBackup(()=>act(()=>backup.capture(new Usb())));
 function log(value){logs.push({time:new Date().toISOString(),message:String(value)});if(logs.length>500)logs.shift();$('updateLog').textContent=logs.map(x=>`${x.time} ${x.message}`).join('\n');}
 function message(value){$('message').textContent=value;log(value);}
@@ -14,6 +16,9 @@ function render(){
   backup.setDisabled(busy||!!transport);
   $('usbBin').disabled=busy||!pkg;
   $('clearAfterUsb').disabled=busy||!!transport||!pendingClear;
+  $('cancelUsbClear').disabled=busy||!pendingClear;
+  $('verifyUpdate').disabled=busy||!!transport||!(receipt||pkg)||!navigator.serial;
+  $('updateState').textContent=receipt?`写入校验：已通过（${receipt.version}）\n启动验证：${bootVerified?'已通过':'尚未确认，请连接验证'}\n清参：${pendingClear?'待单独确认，可取消':'无待执行清参；保留参数'}`:'尚无本页写入校验记录。可选择升级包后只连接验证，不必重复烧录。';
   const supported=!!navigator.serial&&isSecureContext;
   $('connectUpdate').disabled=busy||!!transport||!pkg||!supported||!$('disconnected').checked||!$('powered').checked;
   $('installUpdate').disabled=busy||!updater?.ready;
@@ -22,21 +27,23 @@ function render(){
   for(const id of ['packageFile','disconnected','powered','usbClear'])$(id).disabled=busy||!!transport;
   picker?.setDisabled(busy||!!transport);
 }
-async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`失败：${e.message}。未确认升级成功；不自动重试/重启。`);if(updater)updater.ready=false;}finally{busy=false;render();}}
-async function release(){if(transport){try{await transport.disconnect();}finally{transport=null;updater=null;}}$('deviceInfo').textContent='未连接';}
+async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`${receipt?'固件写入校验已通过；后续操作未完成':'操作未完成'}：${e.message}。不会自动重试、重刷或清参。`);if(updater)updater.ready=false;}finally{busy=false;render();}}
+async function release(){const old=transport;transport=null;updater=null;$('deviceInfo').textContent='已退出旧下载会话';const warning=await releaseDownload(old);if(warning)log(warning);return warning;}
 picker=firmwarePicker({fileId:'packageFile',infoId:'packageInfo',requireUsb:true,onChange(p){
  pkg=p;$('updateProgress').value=0;render();if(p)message('升级文件本地校验通过；尚未连接或写入。');
 },onError(e){pkg=null;message(e.message);render();}});
 for(const id of ['disconnected','powered'])$(id).onchange=render;
+$('usbClear').onchange=()=>{if(!$('usbClear').checked&&pendingClear){pendingClear=false;message('已取消待执行清参，保留当前调参配置和默认备份。');}render();};
 $('connectUpdate').onclick=()=>act(async()=>{
   $('updateProgress').value=0;
   // Obtain the port directly in the user gesture; all code is served locally.
   const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
+  receipt=null;bootVerified=false;pendingClear=false;
   try{
     if(backup.enabled)await backup.capture(new Usb({port}));
     const {ESPLoader,Transport}=await import('./vendor/esptool-js-0.7.1.js');
     transport=new Transport(port,false);
-    const loader=new ESPLoader({transport,baudrate:115200,terminal:{clean(){},write:log,writeLine:log},debugLogging:false});
+    const loader=new ESPLoader({transport,baudrate:115200,resetConstructors:c3ResetConstructors,terminal:{clean(){},write:log,writeLine:log},debugLogging:false});
     message('进入下载模式并识别芯片；可能需要保持电源键按住。');
     await loader.main('usb_reset');updater=new UsbUpdater(loader,message);
     const info=await updater.inspect(pkg);$('deviceInfo').textContent=`ESP32-C3 · MAC ${info.mac}\n分区一致，参数区已记录校验值。`;
@@ -48,23 +55,39 @@ $('installUpdate').onclick=()=>act(async()=>{
   if($('usbClear').checked&&Number(pkg.version.match(/config-(\d+)/)?.[1])<16)throw Error('升级后清除需要config-16或更新');
   await updater.install((i,written,total)=>{$('updateProgress').value=i===0?Math.round(written/total*90):90+Math.round(written/total*10);});
   pendingClear=$('usbClear').checked;
+  receipt={version:pkg.version,mode:pkg.mode};bootVerified=false;
   $('updateProgress').value=100;
-  if(pendingClear)message('固件已校验；参数尚未清除。重启并完成开机后，点击“连接新固件并清除参数”。');
+  message('固件写入及参数区校验已通过；尚未验证启动。重启后点击“连接设备并验证版本（不清参）”。'+(pendingClear?' 你勾选了清参，但尚未执行；如需保留参数，请点击“取消清参，保留参数”。':' 保存的参数保持不变，无需清参。'));
 });
-$('rebootUpdate').onclick=()=>act(async()=>{await updater.reboot();await release();if(pendingClear)message('重启已请求；清除尚未完成。请松开按钮完成开机，再点击“连接新固件并清除参数”。');});
-$('disconnectUpdate').onclick=()=>act(async()=>{await release();message('下载连接已关闭；未发送重启，板子可能仍在下载模式。');});
+$('rebootUpdate').onclick=()=>act(async()=>{
+  if(!updater?.verified)throw Error('写后校验尚未通过');
+  const active=updater,old=transport;transport=null;updater=null;
+  const result=await rebootVerified(active,old);
+  $('deviceInfo').textContent='已退出旧下载会话；请选择重新枚举的串口';
+  message(`固件写入校验已通过。${result.resetAcknowledged?'重启请求已发送，启动尚待验证。':'重启控制未确认，可能是USB重新枚举，不代表写入失败。'}\n${result.warning}\n${startupHint(receipt?.mode)}再点击“连接设备并验证版本（不清参）”。无需重新烧录，尚未清除任何参数。`);
+});
+$('disconnectUpdate').onclick=()=>act(async()=>{const warning=await release();message(`${receipt?'写入校验记录保留；':''}已退出旧下载会话；未再次发送重启。可正常开机后连接验证。${warning}`);});
+$('verifyUpdate').onclick=()=>act(async()=>{
+  const expected=receipt?.version||pkg?.version;
+  const client=new Client({timeout:6000});
+  bootVerified=false;
+  try{const r=await client.connect(new Usb({onWarning:log}));const summary=bootSummary(r,expected);bootVerified=true;message(summary+(pendingClear?'\n仍有待确认的清参选项；如需保留参数，请取消清参。':''));}
+  finally{await client.close();}
+});
+$('cancelUsbClear').onclick=()=>{if(busy)return;pendingClear=false;$('usbClear').checked=false;message('已取消升级后的清参选项，保存的调参配置和默认备份不删除。');render();};
 $('usbBin').onclick=()=>downloadAppBin(pkg);
 $('clearAfterUsb').onclick=()=>act(async()=>{
   if(!pendingClear||!confirm('清除调参配置和默认备份，不可撤销；输出保持暂停，其他配对记录保留。确认？'))return;
+  bootVerified=false;
   const client=new Client({timeout:5000});
   try{
-    const r=await client.connect(new Usb());
-    if(r.firmware!==pkg.version)throw Error('新固件版本未匹配，未清除');
+    const r=await client.connect(new Usb({onWarning:log}));
+    bootSummary(r,receipt?.version);bootVerified=true;
     await clearParameters(client);pendingClear=false;message('新固件版本已确认；参数已清除并读回核对，输出保持暂停。');
   }finally{await client.close();}
 });
 $('saveUpdateLog').onclick=()=>{
-  const data={updater:'1.0',package:pkg?{version:pkg.version,mode:pkg.mode,sha256:pkg.parts[0].sha256}:null,logs};
+  const data={updater:'1.1',written:receipt,boot_verified:bootVerified,pending_clear:pendingClear,package:pkg?{version:pkg.version,mode:pkg.mode,sha256:pkg.parts[0].sha256}:null,logs};
   const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');
   a.href=url;a.download='dogolab-usb-update-log.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };

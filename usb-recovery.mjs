@@ -1,0 +1,37 @@
+// A reset acknowledgement is not proof of boot, and reset failure cannot undo
+// a completed flash verification. Keep this separate from the write workflow.
+export const c3ResetConstructors={hardReset:transport=>({async reset(){
+  const port=transport.device,info=port?.getInfo?.();
+  if(info?.usbVendorId!==0x303a||info.usbProductId!==0x1001)throw Error('只支持已识别的ESP原生USB复位；请手动重新开机');
+  // esptool-js 0.7.1 HardReset omits RTS assertion. Its setRTS wrapper also
+  // sends a second DTR request, which may hit a disappearing USB endpoint.
+  // Match the Python esptool hard-reset pulse, setting both bits atomically.
+  await port.setSignals({dataTerminalReady:false,requestToSend:true});
+  await new Promise(resolve=>setTimeout(resolve,200));
+  await port.setSignals({dataTerminalReady:false,requestToSend:false});
+  await new Promise(resolve=>setTimeout(resolve,200));
+}})};
+
+export async function bounded(operation,ms,label){
+  let timer;
+  try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label)),ms);})]);}
+  finally{clearTimeout(timer);}
+}
+export function startupHint(mode){return mode==='held_key_bench'?'当前是按键保持测试版，可以继续按住按钮；等待设备启动。':'正式版请松开电源键完成开机，必要时手动重新开机。';}
+export async function releaseDownload(transport,{timeout=5000}={}){
+  if(!transport)return '';
+  try{await bounded(()=>transport.disconnect(),timeout,'关闭旧串口超时；请拔插USB并重新选择串口');return '';}
+  catch(error){return `旧下载连接释放未确认：${error.message}；必要时拔插USB后重连，不要重复烧录。`;}
+}
+export async function rebootVerified(updater,transport,{timeout=5000}={}){
+  if(!updater?.verified)throw Error('写后校验尚未通过，不能请求重启');
+  let resetAcknowledged=false,resetWarning='';
+  try{await bounded(()=>updater.reboot(),timeout,'重启控制超时');resetAcknowledged=true;}
+  catch(error){resetWarning=`重启控制未确认：${error.message}`;}
+  const releaseWarning=await releaseDownload(transport,{timeout});
+  return {resetAcknowledged,bootVerified:false,warning:[resetWarning,releaseWarning].filter(Boolean).join('\n')};
+}
+export function bootSummary(r,expected){
+  if(!r?.ok||r.message!=='status'||r.firmware!==expected)throw Error(`设备运行版本 ${r?.firmware||'未知'} 与目标 ${expected} 不一致；未清除参数，也未重新烧录`);
+  return `新固件启动已确认：${r.firmware}\n保存的调参配置：${r.has_saved?'存在':'无'}；设备默认备份：${r.defaults?.available?'存在':'无'}。本次验证只读取，不清参。`;
+}

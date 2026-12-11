@@ -1,10 +1,12 @@
 import {PACKAGE_LIMIT} from './firmware-package.mjs';
 import {parseFactoryPackage} from './factory-package.mjs';
 import {FactoryInstaller} from './factory-installer.mjs';
-import {Usb} from './serial.mjs';
+import {Client,Usb} from './serial.mjs';
 import {mountUpgradeBackup} from './upgrade-backup.mjs';
+import {rebootVerified,releaseDownload,bootSummary,c3ResetConstructors,startupHint} from './usb-recovery.mjs';
 const $=id=>document.getElementById(id);
 let pkg=null,transport=null,installer=null,info=null,busy=false,reading=false,generation=0,logs=[];
+let receipt=null,bootVerified=false;
 const backup=mountUpgradeBackup(()=>act(()=>backup.capture(new Usb())));
 function log(value){logs.push({time:new Date().toISOString(),message:String(value)});if(logs.length>500)logs.shift();$('factoryOutput').textContent=logs.map(x=>`${x.time} ${x.message}`).join('\n');}
 function message(value){$('factoryMessage').textContent=value;log(value);}
@@ -17,9 +19,11 @@ function render(){
  $('factoryDisconnect').disabled=busy||!transport;
  $('factoryInstall').disabled=busy||!installer?.ready||!$('factoryErase').checked;
  $('factoryReboot').disabled=busy||!installer?.verified;
+ $('factoryVerify').disabled=locked||reading||!(receipt||pkg)||!navigator.serial;
+ $('factoryState').textContent=receipt?`写入校验：四区段已通过（${receipt.version}）\n启动验证：${bootVerified?'已通过':'尚未确认，请连接验证'}`:'尚无本页首刷校验记录；可选择首刷包后只验证启动，不必再次擦除。';
 }
-async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`未完成：${e.message}。不自动重试或重启；若已擦除，旧数据无法由本页面恢复。`);if(installer)installer.ready=false;}finally{busy=false;render();}}
-async function release(){try{if(transport)await transport.disconnect();}finally{transport=null;installer=null;info=null;$('factoryDevice').textContent='未连接';}}
+async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`${receipt?'四区段写入校验已通过；后续操作未完成':'操作未完成'}：${e.message}。不自动重试、擦除或重启。`);if(installer)installer.ready=false;}finally{busy=false;render();}}
+async function release(){const old=transport;transport=null;installer=null;info=null;$('factoryDevice').textContent='已退出旧下载会话';const warning=await releaseDownload(old);if(warning)log(warning);return warning;}
 $('factoryFile').onchange=async()=>{
  if(busy||transport)return;const gen=++generation;pkg=null;reading=true;$('factoryErase').checked=false;render();
  try{
@@ -35,10 +39,11 @@ for(const id of ['factoryBoard','factoryPower','factoryErase'])$(id).onchange=re
 $('factoryConnect').onclick=()=>act(async()=>{
  $('factoryErase').checked=false;
  const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
+ receipt=null;bootVerified=false;
  try{
   if(backup.enabled)await backup.capture(new Usb({port}));
   const {ESPLoader,Transport}=await import('./vendor/esptool-js-0.7.1.js');transport=new Transport(port,false);
-  const loader=new ESPLoader({transport,baudrate:115200,terminal:{clean(){},write:log,writeLine:log},debugLogging:false});
+  const loader=new ESPLoader({transport,baudrate:115200,resetConstructors:c3ResetConstructors,terminal:{clean(){},write:log,writeLine:log},debugLogging:false});
   await loader.main('usb_reset');installer=new FactoryInstaller(loader,message);info=await installer.inspect(pkg);
   $('factoryDevice').textContent=`ESP32-C3 · ${info.flash} · MAC ${info.mac}\n检查通过；尚未擦除或写入。`;
   message('请再次核对目标MAC；勾选清空确认后，才可开始首刷。');
@@ -50,11 +55,22 @@ $('factoryInstall').onclick=()=>act(async()=>{
  $('factoryProgress').value=0;const total=pkg.parts.reduce((sum,p)=>sum+p.size,0);
  await installer.install({eraseConfirmed:true},(i,written,size)=>{const before=pkg.parts.slice(0,i).reduce((sum,p)=>sum+p.size,0);$('factoryProgress').value=100*(before+pkg.parts[i].size*written/size)/total;});
  $('factoryProgress').value=100;
+ receipt={version:pkg.version,mode:pkg.mode};bootVerified=false;
 });
-$('factoryReboot').onclick=()=>act(async()=>{await installer.reboot();await release();message('已请求重启。请按正常方式完成开机，再连接调参页读取版本；烧录校验不等于实板功能验收。');});
+$('factoryReboot').onclick=()=>act(async()=>{
+ if(!installer?.verified)throw Error('写后校验尚未通过');
+ const active=installer,old=transport;transport=null;installer=null;info=null;
+ const result=await rebootVerified(active,old);$('factoryDevice').textContent='已退出旧下载会话';
+ message(`四区段写入校验已通过。${result.resetAcknowledged?'重启请求已发送，启动尚待验证。':'重启控制未确认，可能是USB重新枚举，不代表写入失败。'}\n${result.warning}\n${startupHint(receipt?.mode)}再点击“连接设备并验证版本（不擦除）”。不要重复整片擦除。`);
+});
+$('factoryVerify').onclick=()=>act(async()=>{
+ const client=new Client({timeout:6000});bootVerified=false;
+ try{const r=await client.connect(new Usb({onWarning:log}));message(bootSummary(r,receipt?.version||pkg?.version));bootVerified=true;}
+ finally{await client.close();}
+});
 $('factoryDisconnect').onclick=()=>act(async()=>{await release();$('factoryErase').checked=false;message('已关闭下载连接，没有发送重启。');});
 $('factoryLog').onclick=()=>{
- const data={mode:'factory',package:pkg?{version:pkg.version,parts:pkg.parts.map(({name,offset,size,sha256})=>({name,offset,size,sha256}))}:null,logs};
+ const data={mode:'factory',written:receipt,boot_verified:bootVerified,package:pkg?{version:pkg.version,parts:pkg.parts.map(({name,offset,size,sha256})=>({name,offset,size,sha256}))}:null,logs};
  const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='dogolab-c3-factory-log.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
 addEventListener('beforeunload',e=>{if(busy||transport){e.preventDefault();e.returnValue='';}});

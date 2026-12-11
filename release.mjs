@@ -4,5 +4,5 @@ export const RELEASE=Object.freeze({
   "bench": "2026-12-11-bench-config-22-ble5-dglab3",
   "serialProtocol": 13,
   "otaProtocol": 3,
-  "webVersion": "5.21.0"
+  "webVersion": "5.22.0"
 });

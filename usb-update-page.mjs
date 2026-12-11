@@ -27,18 +27,19 @@ function render(){
   for(const id of ['packageFile','disconnected','powered','usbClear'])$(id).disabled=busy||!!transport;
   picker?.setDisabled(busy||!!transport);
 }
-async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`${receipt?'固件写入校验已通过；后续操作未完成':'操作未完成'}：${e.message}。不会自动重试、重刷或清参。`);if(updater)updater.ready=false;}finally{busy=false;render();}}
+async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`${receipt?'上次固件写入校验已通过，记录保留；本次操作未完成':'操作未完成'}：${e.message}。不会自动重试、重刷或清参。`);if(updater)updater.ready=false;}finally{busy=false;render();}}
 async function release(){const old=transport;transport=null;updater=null;$('deviceInfo').textContent='已退出旧下载会话';const warning=await releaseDownload(old);if(warning)log(warning);return warning;}
 picker=firmwarePicker({fileId:'packageFile',infoId:'packageInfo',requireUsb:true,onChange(p){
- pkg=p;$('updateProgress').value=0;render();if(p)message('升级文件本地校验通过；尚未连接或写入。');
+ pkg=p;if(!receipt)$('updateProgress').value=0;render();
+ if(p)message(receipt?`新选择 ${p.version}，仅完成本地校验，尚未写入此文件。上次已写入 ${receipt.version} 的记录及进度保留；“验证版本”仍核对上次已写入版本。`:'升级文件本地校验通过；尚未连接或写入。');
 },onError(e){pkg=null;message(e.message);render();}});
 for(const id of ['disconnected','powered'])$(id).onchange=render;
 $('usbClear').onchange=()=>{if(!$('usbClear').checked&&pendingClear){pendingClear=false;message('已取消待执行清参，保留当前调参配置和默认备份。');}render();};
 $('connectUpdate').onclick=()=>act(async()=>{
-  $('updateProgress').value=0;
+  if(!receipt)$('updateProgress').value=0;
   // Obtain the port directly in the user gesture; all code is served locally.
   const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
-  receipt=null;bootVerified=false;pendingClear=false;
+  // A cancelled/failed connection must not erase the last verified write receipt.
   try{
     if(backup.enabled)await backup.capture(new Usb({port}));
     const {ESPLoader,Transport}=await import('./vendor/esptool-js-0.7.1.js');
@@ -53,6 +54,7 @@ $('connectUpdate').onclick=()=>act(async()=>{
 $('installUpdate').onclick=()=>act(async()=>{
   if(!confirm(`向当前设备写入 ${pkg.version}\n${pkg.mode==='production'?'正常按键正式版':'按键保持测试版'}\n请保持供电，确认开始？`))return;
   if($('usbClear').checked&&Number(pkg.version.match(/config-(\d+)/)?.[1])<16)throw Error('升级后清除需要config-16或更新');
+  receipt=null;bootVerified=false;pendingClear=false;$('updateProgress').value=0;render();
   await updater.install((i,written,total)=>{$('updateProgress').value=i===0?Math.round(written/total*90):90+Math.round(written/total*10);});
   pendingClear=$('usbClear').checked;
   receipt={version:pkg.version,mode:pkg.mode};bootVerified=false;

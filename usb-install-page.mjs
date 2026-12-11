@@ -31,7 +31,7 @@ $('factoryFile').onchange=async()=>{
   if(file.size>PACKAGE_LIMIT)throw Error('首刷包过大');
   const parsed=await parseFactoryPackage(await file.text());if(gen!==generation)return;pkg=parsed;
   $('factoryPackage').textContent=`${pkg.version}\n${pkg.mode==='production'?'正常长按开关机正式版':'按键保持测试版：忽略正常开关机按键'} · 4MB\n${pkg.parts.map(x=>`${x.name}: ${x.size}字节 @ 0x${x.offset.toString(16)}`).join('\n')}`;
-  message('完整首刷包校验通过，尚未连接/擦除。');
+  message(receipt?`新选择 ${pkg.version}，此文件尚未写入。上次已写入 ${receipt.version} 的记录保留；“验证版本”仍核对上次已写入版本。`:'完整首刷包校验通过，尚未连接/擦除。');
  }catch(e){if(gen!==generation)return;$('factoryPackage').textContent=e.message;message(e.message);}
  finally{if(gen===generation){reading=false;render();}}
 };
@@ -39,7 +39,7 @@ for(const id of ['factoryBoard','factoryPower','factoryErase'])$(id).onchange=re
 $('factoryConnect').onclick=()=>act(async()=>{
  $('factoryErase').checked=false;
  const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
- receipt=null;bootVerified=false;
+ // Keep the previous verified receipt until a new destructive install begins.
  try{
   if(backup.enabled)await backup.capture(new Usb({port}));
   const {ESPLoader,Transport}=await import('./vendor/esptool-js-0.7.1.js');transport=new Transport(port,false);
@@ -52,6 +52,7 @@ $('factoryConnect').onclick=()=>act(async()=>{
 $('factoryInstall').onclick=()=>act(async()=>{
  if(!$('factoryErase').checked)throw Error('尚未确认清空Flash');
  if(!confirm(`向 MAC ${info.mac} 首次烧录 ${pkg.version}？\n将清空整片4MB Flash：旧固件、参数、绑定和文件系统全部丢失。\n不可撤销，请保持供电。`))return;
+ receipt=null;bootVerified=false;render();
  $('factoryProgress').value=0;const total=pkg.parts.reduce((sum,p)=>sum+p.size,0);
  await installer.install({eraseConfirmed:true},(i,written,size)=>{const before=pkg.parts.slice(0,i).reduce((sum,p)=>sum+p.size,0);$('factoryProgress').value=100*(before+pkg.parts[i].size*written/size)/total;});
  $('factoryProgress').value=100;

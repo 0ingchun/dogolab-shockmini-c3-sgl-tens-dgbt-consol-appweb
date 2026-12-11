@@ -16,6 +16,12 @@ let renderFrame=0,logFrame=0,actionEpoch=0,stopping=false;
 let lastPreviewKey='',lastBridgeKey='';
 function scheduleRender(){if(!renderFrame)renderFrame=requestAnimationFrame(()=>{renderFrame=0;render();});}
 function cancelAuto(message){clearTimeout(autoTimer);autoTimer=null;if(message)autoMessage=message;}
+function confirmAction(text){
+  cancelAuto();
+  if(confirm(text))return true;
+  autoMessage='操作已取消，待执行的自动应用也已取消；编辑区内容保留。再次修改或点击保存才会应用。';
+  notice(autoMessage);render();return false;
+}
 function queueApply(){
   cancelAuto();
   if(composing||document.activeElement===$('boardAlias')){autoMessage='正在编辑别名；离开输入框后自动应用，不保存。';render();return;}
@@ -119,7 +125,7 @@ function render(){
   $('expectedVersion').textContent=supportedFirmwareText();
   const v=ready?state.versions:null;
   $('protocolVersions').textContent=v?`BLE配置 ${v.ble_config} · ${v.ble_stack}\nDG-LAB协议 ${v.dglab_protocol} · 爪印协议 ${v.paw_protocol}`:'蓝牙与DG-LAB协议版本：尚未读取或旧固件未上报。';
-  $('resumeHint').textContent=ready&&compatibility(state).kind!=='full'?'旧版固件只开放读取和暂停，不能自动应用或保存。':'修改后自动应用RAM；“保存”写开机配置，“记录为默认参数”写独立备份。App持续发帧时，新参数可继续输出。恢复默认后保持暂停、不自动保存；确认后点击“保存”。爪印玩法须先暂停。';
+  $('resumeHint').textContent=ready&&compatibility(state).kind!=='full'?'旧版固件只开放读取和暂停，不能自动应用或保存。':'修改后自动应用RAM；“保存”写开机配置，“记录为默认参数”写独立备份。恢复默认会恢复到RAM并解除暂停，允许App后续新波形输出，但不会自动保存；需掉电保留请点击“保存”。爪印玩法须先暂停。';
   $('actualHz').textContent=ready?`请求 ${(state.hz/1000).toFixed(3)} kHz / 定时器 ${(state.timer_hz/1000).toFixed(3)} kHz（非示波器实测）`:'—';
   $('bits').textContent=ready?`${state.bits} bit`:'—';$('fault').textContent=ready?`${state.fault} · ${faultInfo(state.fault).name}`:'—';
   $('faultDetail').textContent=ready?faultInfo(state.fault).detail:'连接后显示当前故障的中文解释；下方可展开全部故障码。';
@@ -221,8 +227,8 @@ $('saveAll').onclick=()=>{cancelAuto();act(async()=>{
   const r=await saveAll(client,edit(),editBridge(),editComponents(),editSystem(),editRadio(),editPaw());fill(r);
   autoMessage='全部参数已保存到设备，掉电保留。';notice('保存完成并读回核对，已允许App新波形继续输出。');
 });};
-$('recordDefault').onclick=()=>{cancelAuto();
-  if(!confirm('将编辑区全部参数记录为本板的默认备份？会替换已有默认备份，不覆盖普通保存的开机配置。应用后App新帧可继续输出。'))return;
+$('recordDefault').onclick=()=>{
+  if(!confirmAction('将编辑区全部参数记录为本板的默认备份？会替换已有默认备份，不覆盖普通保存的开机配置。应用后App新帧可继续输出。'))return;
   act(async()=>{
     const r=await recordDefault(client,edit(),editBridge(),editComponents(),editSystem(),editRadio(),editPaw());fill(r);
     autoMessage='默认参数已独立备份并核对；普通开机保存记录未覆盖。';notice(autoMessage);
@@ -231,13 +237,13 @@ $('recordDefault').onclick=()=>{cancelAuto();
 $('restoreDefault').onclick=()=>{cancelAuto();act(async()=>{
   const r=await restoreDefault(client);fill(r);autoMessage='已恢复默认备份到RAM并解除暂停，App新波形可继续输出；需要作为开机配置请点“保存”。';notice(autoMessage);
 });};
-$('clearParameters').onclick=()=>{cancelAuto();if(!confirm('清除本板调参配置和“我的默认参数”备份？此操作不可撤销，建议先导出配置。保留配对等其他NVS记录；输出保持暂停，无线设置重新开机生效。'))return;
+$('clearParameters').onclick=()=>{if(!confirmAction('清除本板调参配置和“我的默认参数”备份？此操作不可撤销，建议先导出配置。保留配对等其他NVS记录；输出保持暂停，无线设置重新开机生效。'))return;
   act(async()=>{fill(await clearParameters(client));autoMessage='参数区已清除并读回核对，已恢复出厂参数；输出保持暂停，无线设置重启生效。';notice(autoMessage);});
 };
-$('restartDevice').onclick=()=>{cancelAuto();if(!confirm('停止输出并重启设备？未保存的RAM修改会丢失，USB/蓝牙将断开。需要保留修改请先取消并点“保存”。'))return;
+$('restartDevice').onclick=()=>{if(!confirmAction('停止输出并重启设备？未保存的RAM修改会丢失，USB/蓝牙将断开。需要保留修改请先取消并点“保存”。'))return;
   act(async()=>{await restartDevice(client);state=null;client=null;autoMessage='设备已接受重启，请稍后重新连接；未发送任何启动输出命令。';notice(autoMessage);});
 };
-$('shutdownDevice').onclick=()=>{cancelAuto();if(!confirm('停止输出并关机？未保存的RAM修改不会保存，蓝牙将断开。按钮被短接或外部供电时可能不会完全断电，但输出保持关闭；再次使用需重新上电。'))return;
+$('shutdownDevice').onclick=()=>{if(!confirmAction('停止输出并关机？未保存的RAM修改不会保存，蓝牙将断开。按钮被短接或外部供电时可能不会完全断电，但输出保持关闭；再次使用需重新上电。'))return;
   act(async()=>{await shutdownDevice(client);state=null;client=null;autoMessage='设备已接受关机，输出已停止。若按钮仍短接或外部供电仍在，请解除短接/断电；再次使用需重新上电。';notice(autoMessage);});
 };
 document.querySelectorAll('[data-boost-preset]').forEach(button=>button.onclick=()=>{

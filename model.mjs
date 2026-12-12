@@ -20,10 +20,11 @@ export const CONFIG_CURRENT_FIRMWARE=RELEASE.production;
 export const CONFIG_CURRENT_BENCH_FIRMWARE=RELEASE.bench;
 export const WEB_VERSION=RELEASE.webVersion;
 export {RELEASE};
-function previousReferenceFirmware(info){return info?.protocol===13&&/^2026-12-11-(full|bench)-config-(19|20|21|22|23)-ble5-dglab3$/.test(info.firmware);}
+function previousReferenceFirmware(info){return info?.protocol===13&&(/^2026-12-11-(full|bench)-config-(19|20|21|22|23|24|25|26|27|28|29|30|31|32|33|34)-ble5-dglab3$/.test(info.firmware)||/^2026-12-12-(full|bench)-config-(35|36)-ble5-dglab3$/.test(info.firmware));}
+export function supportsConfigReload(info){return compatibility(info).kind==='full'&&info?.config_reload_supported===true;}
 export function supportsShutdown(info){return previousReferenceFirmware(info)||(info?.protocol===RELEASE.serialProtocol&&[RELEASE.production,RELEASE.bench].includes(info.firmware));}
 export function supportsReferenceBridge(info){return supportsShutdown(info)&&info?.bridge?.reference_profile===1;}
-export function supportedFirmwareText(){return `完整配套正式版：${RELEASE.production}；测试版：${RELEASE.bench}。调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容已识别的config-10–23已有功能；设备关机需config-19，原机实测脉冲组还需设备回报reference_profile=1。未知版本禁止写入，旧版仅按兼容策略开放功能；网页刷新不升级固件。`;}
+export function supportedFirmwareText(){return `配套正常按键正式版：${RELEASE.production}；按键保持测试版：${RELEASE.bench}。调参协议${RELEASE.serialProtocol}，BLE OTA ${RELEASE.otaProtocol}。兼容已识别config-10–34、config-35/36已有功能。config-37正式启用100ms播放缓冲：首帧延后约100ms，停止/归零/断连清空；长时间断流仍可能欠载，保留约1ms级调度波动。config-36为缓冲测试版；config-35修正实测模式完整帧切换的组相位；config-34增加完整备份/恢复与USB关机诊断；config-33清参保留IMU设置与校准；config-32修正日志交错，config-31修正收帧与超时竞态；config-30调整广播间隔，config-29增加读取节流，config-27修正BLE应答背压。板载IMU调试需config-26及imu_debug_supported=true；放弃临时修改需config-25及config_reload_supported=true；设备关机需config-19；原机实测脉冲组需reference_profile=1。未知版本禁止写入；网页刷新不升级固件。`;}
 export function systemProfile(battery_empty_adc=2290,battery_full_adc=2880,boot_timeout_s=300,led_brightness_pct=undefined,led_brightness=undefined,battery_warning_pct=undefined,battery_shutdown_pct=undefined){
   const s={battery_empty_adc:Number(battery_empty_adc),battery_full_adc:Number(battery_full_adc),boot_timeout_s:Number(boot_timeout_s)};
   if(!Object.values(s).every(Number.isInteger)||s.battery_empty_adc<0||s.battery_full_adc>4095||s.battery_empty_adc>=s.battery_full_adc)throw Error('电量校准须为ADC整数：0 ≤ 空电值 < 满电值 ≤ 4095');
@@ -55,7 +56,16 @@ export function frequencyHz(khz){
   return rounded;
 }
 export function compatibility(info){
-  if(previousReferenceFirmware(info))return {kind:'full',text:/-config-(22|23)-/.test(info.firmware)?'兼容config-22/23；重连空白帧误判为播放间隙的修正需config-24':'兼容config-19/20/21既有功能；半微秒脉宽精度及重复帧并发修正需config-22'};
+  if(info?.protocol===13&&/^2026-12-12-(full|bench)-config-36-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-36；100ms缓冲是否启用以设备frame_buffer.enabled读回为准'};
+  if(info?.protocol===13&&/^2026-12-12-(full|bench)-config-35-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-35；100ms缓冲仅在config-36测试版试验，不更改已保存配置'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-34-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-34；实测模式完整帧组相位修正需config-35'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-33-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-33；完整备份恢复和关机USB诊断需config-34'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-32-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-32；清参保留IMU设置与校准需config-33'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-31-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-31；并发十六进制日志整行输出修正需config-32'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-30-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-30；收帧与超时判断竞态修正需config-31'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-29-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-29；config-30仅调整主机和调参广播间隔，正在实板验证'};
+  if(info?.protocol===13&&/^2026-12-11-(full|bench)-config-(27|28)-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-27/28；密集读取发送节流需config-29，广播恢复与调参队列过载断开需config-28'};
+  if(previousReferenceFirmware(info))return {kind:'full',text:/-config-26-/.test(info.firmware)?'兼容config-26；BLE低延迟和应答背压修正需config-27':/-config-25-/.test(info.firmware)?'兼容config-25；板载IMU调试需升级config-26':/-config-24-/.test(info.firmware)?'兼容config-24；放弃本次修改需升级config-25':/-config-(22|23)-/.test(info.firmware)?'兼容config-22/23；重连空白帧误判为播放间隙的修正需config-24':'兼容config-19/20/21既有功能；半微秒脉宽精度及重复帧并发修正需config-22'};
   if(info?.protocol===13&&/^2026-12-10-(full|bench)-config-18-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-18已有功能；设备关机需升级config-19'};
   if(!info)return {kind:'unknown',text:'尚未读取设备版本'};
   if(info.protocol===12&&/^2026-12-09-(full|bench)-config-(16|17)-ble5-dglab3$/.test(info.firmware))return {kind:'full',text:'兼容config-16/17：电量阈值与设备重启需升级config-18'};
@@ -229,6 +239,11 @@ export function radioCommand(r){
   return 'RADIOSET '+Number(r.ble_console)+' '+r.tx_power_dbm+' '+hex;
 }
 export const messages={
+  powered_off_restart_required:'设备已关机，但USB或按键仍供电。输出已停止；请点击重启设备，不要反复修改参数。',
+  restore_restart_required:'配置恢复已写入存储，输出保持暂停；请明确重启后重新读取核对。',
+  imu_debug_active_output_held:'IMU调试期间输出保持暂停，请先在IMU页关闭调试；不会自动恢复刺激输出。',
+  saved_config_read_failed_remains_held:'无法读取已保存配置；没有改写存储或默认备份，输出保持暂停。',
+  saved_config_apply_failed_remains_held:'已保存配置未能完整应用，输出保持暂停；请检查故障并重新读取，存储未被覆盖。',
   OTA_in_progress_output_held:'蓝牙OTA正在进行，输出保持暂停，不能修改配置或恢复输出。',
   OTA_key_requires_USB_STOP:'OTA密钥只能在USB暂停输出后读取，蓝牙不提供密钥。',
   default_missing_or_invalid:'尚未记录默认参数，或备份校验失败；未恢复，输出保持暂停。',

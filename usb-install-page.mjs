@@ -1,5 +1,5 @@
 import {PACKAGE_LIMIT} from './firmware-package.mjs';
-import {parseFactoryPackage} from './factory-package.mjs';
+import {parseFactoryPackage,buildFactoryFromBins,downloadFactoryPackage,FACTORY_REGIONS} from './factory-package.mjs';
 import {FactoryInstaller} from './factory-installer.mjs';
 import {Client,Usb} from './serial.mjs';
 import {mountUpgradeBackup} from './upgrade-backup.mjs';
@@ -7,15 +7,26 @@ import {rebootVerified,releaseDownload,bootSummary,c3ResetConstructors,startupHi
 const $=id=>document.getElementById(id);
 let pkg=null,transport=null,installer=null,info=null,busy=false,reading=false,generation=0,logs=[];
 let receipt=null,bootVerified=false;
+const binIds=['factoryBootBin','factoryTableBin','factoryAppBin','factorySelectorBin'];
 const backup=mountUpgradeBackup(()=>act(()=>backup.capture(new Usb())));
 function log(value){logs.push({time:new Date().toISOString(),message:String(value)});if(logs.length>500)logs.shift();$('factoryOutput').textContent=logs.map(x=>`${x.time} ${x.message}`).join('\n');}
 function message(value){$('factoryMessage').textContent=value;log(value);}
 function render(){
  const locked=busy||!!transport;
  backup.setDisabled(locked);
- for(const id of ['factoryFile','factoryBoard','factoryPower'])$(id).disabled=locked;
+ for(const id of ['factorySource','factoryFile','factoryBinsMatch',...binIds,'factoryBoard','factoryPower'])$(id).disabled=locked;
+ const bins=$('factorySource').value==='bins';
+ $('factoryJsonFields').hidden=bins;$('factoryBinFields').hidden=!bins;
+ $('factoryExport').disabled=busy||reading||!pkg;
  $('factoryErase').disabled=busy||!!installer?.started;
  $('factoryConnect').disabled=locked||reading||!pkg||!navigator.serial||!isSecureContext||!$('factoryBoard').checked||!$('factoryPower').checked;
+ const missing=[];
+ if(!navigator.serial||!isSecureContext)missing.push('请用桌面Chrome/Edge，经HTTPS或localhost打开（需要Web Serial）');
+ if(reading)missing.push('文件正在校验');
+ else if(!pkg)missing.push(bins?'请选齐四个BIN，确认同套构建，并通过上方文件校验':'请先选择有效的完整首刷JSON，并通过上方文件校验');
+ if(!$('factoryBoard').checked)missing.push('勾选硬件与断开App确认');
+ if(!$('factoryPower').checked)missing.push('勾选稳定供电确认');
+ $('factoryConnectHint').textContent=busy?'正在处理，请稍候。':transport?'已连接下载会话；更换文件前先断开。':missing.length?'暂不可连接：'+missing.join('；')+'。':'已就绪，点击“连接并检查芯片”。此步骤不擦除；清空确认仅在实际首刷前勾选。';
  $('factoryDisconnect').disabled=busy||!transport;
  $('factoryInstall').disabled=busy||!installer?.ready||!$('factoryErase').checked;
  $('factoryReboot').disabled=busy||!installer?.verified;
@@ -24,19 +35,37 @@ function render(){
 }
 async function act(fn){if(busy)return;busy=true;render();try{await fn();}catch(e){message(`${receipt?'四区段写入校验已通过；后续操作未完成':'操作未完成'}：${e.message}。不自动重试、擦除或重启。`);if(installer)installer.ready=false;}finally{busy=false;render();}}
 async function release(){const old=transport;transport=null;installer=null;info=null;$('factoryDevice').textContent='已退出旧下载会话';const warning=await releaseDownload(old);if(warning)log(warning);return warning;}
-$('factoryFile').onchange=async()=>{
+async function refreshPackage(){
  if(busy||transport)return;const gen=++generation;pkg=null;reading=true;$('factoryErase').checked=false;render();
  try{
-  const file=$('factoryFile').files[0];if(!file){$('factoryPackage').textContent='尚未选择';return;}
-  if(file.size>PACKAGE_LIMIT)throw Error('首刷包过大');
-  const parsed=await parseFactoryPackage(await file.text());if(gen!==generation)return;pkg=parsed;
+  let parsed;
+  if($('factorySource').value==='bins'){
+    const files=binIds.map(id=>$(id).files[0]);
+    const missing=files.flatMap((f,i)=>f?[]:[FACTORY_REGIONS[i].name]);
+    if(missing.length){$('factoryPackage').textContent='尚缺BIN：'+missing.join('、');return;}
+    files.forEach((f,i)=>{const r=FACTORY_REGIONS[i];if(!/\.bin$/i.test(f.name)||f.size<r.min||f.size>r.max)throw Error(`${r.name}：请选择大小为${r.min}–${r.max}字节的原始BIN`);});
+    if(!$('factoryBinsMatch').checked){$('factoryPackage').textContent='四个BIN已选择；请确认来自同一套匹配本板的构建。';return;}
+    const inputs={};for(let i=0;i<files.length;i++)inputs[FACTORY_REGIONS[i].name]=await files[i].arrayBuffer();
+    parsed=await buildFactoryFromBins(inputs);
+  }else{
+    const file=$('factoryFile').files[0];if(!file){$('factoryPackage').textContent='尚未选择完整首刷JSON';return;}
+    if(file.size>PACKAGE_LIMIT)throw Error('首刷包过大');
+    parsed=await parseFactoryPackage(await file.text());
+  }
+  if(gen!==generation)return;pkg=parsed;
   $('factoryPackage').textContent=`${pkg.version}\n${pkg.mode==='production'?'正常长按开关机正式版':'按键保持测试版：忽略正常开关机按键'} · 4MB\n${pkg.parts.map(x=>`${x.name}: ${x.size}字节 @ 0x${x.offset.toString(16)}`).join('\n')}`;
   message(receipt?`新选择 ${pkg.version}，此文件尚未写入。上次已写入 ${receipt.version} 的记录保留；“验证版本”仍核对上次已写入版本。`:'完整首刷包校验通过，尚未连接/擦除。');
  }catch(e){if(gen!==generation)return;$('factoryPackage').textContent=e.message;message(e.message);}
  finally{if(gen===generation){reading=false;render();}}
-};
+}
+$('factoryFile').onchange=refreshPackage;
+for(const id of binIds)$(id).onchange=()=>{$('factoryBinsMatch').checked=false;refreshPackage();};
+$('factorySource').onchange=()=>{$('factoryBinsMatch').checked=false;refreshPackage();};
+$('factoryBinsMatch').onchange=refreshPackage;
+$('factoryExport').onclick=()=>{if(!busy&&!reading&&pkg)downloadFactoryPackage(pkg);};
 for(const id of ['factoryBoard','factoryPower','factoryErase'])$(id).onchange=render;
 $('factoryConnect').onclick=()=>act(async()=>{
+ if(reading||!pkg||!$('factoryBoard').checked||!$('factoryPower').checked)throw Error('请先完成文件校验及连接前确认');
  $('factoryErase').checked=false;
  const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
  // Keep the previous verified receipt until a new destructive install begins.

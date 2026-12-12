@@ -1,4 +1,4 @@
-import {profile,bridgeProfile,components,setCommand,bridgeCommand,compatibility,systemProfile,radioProfile,radioCommand,supportsShutdown,supportsReferenceBridge} from './model.mjs';
+import {profile,bridgeProfile,components,setCommand,bridgeCommand,compatibility,systemProfile,radioProfile,radioCommand,supportsShutdown,supportsReferenceBridge,supportsConfigReload} from './model.mjs';
 export function sameBridge(a,b){return !!b&&['mode','width100_us','phase_start_us','pair_interval_ms'].every(k=>a[k]===b[k])&&Math.abs(a.burst_coefficient-b.burst_coefficient)<1e-5;}
 export function sameSystem(a,b){return !!b&&Object.keys(a).every(k=>a[k]===b[k]);}
 export function sameConfig(r,p,b,c,s,radio,paw){return r.hz===p.hz&&Math.abs(r.start_pct-p.first)<1e-5&&Math.abs(r.end_pct-p.last)<1e-5&&sameBridge(b,r.bridge)&&r.components&&Object.keys(c).every(k=>Math.abs(c[k]-r.components[k])<=Math.max(1e-5,Math.abs(c[k])*1e-7))&&(!s||sameSystem(s,r.system))&&(!radio||sameSystem(radio,r.radio))&&(paw===undefined||r.paw?.enabled===paw);}
@@ -72,6 +72,31 @@ export async function clearParameters(client){
   const readback=await client.request('BOOST?');
   if(!readback.hold||readback.has_saved||readback.defaults?.available)throw Error('清除后的读回不一致');
   return readback;
+}
+
+export async function discardChanges(client){
+  if(!supportsConfigReload(client.last))throw Error('放弃本次修改需要config-25及恢复已保存参数能力；未发送任何命令');
+  // Read current hold state before STOP. A deliberate pause must remain paused.
+  const before=await client.request('BOOST?');
+  if(!supportsConfigReload(before)||typeof before.hold!=='boolean')throw Error('设备未确认恢复能力或输出状态');
+  try{
+    const stopped=await client.request('BOOSTSTOP');
+    if(!stopped.hold)throw Error('未确认暂停，未恢复参数');
+    const restored=await client.request('CONFIGLOAD');
+    const saved=restored.has_saved===true;
+    if(!restored.ok||!restored.hold||typeof restored.has_saved!=='boolean'||
+      restored.message!==(saved?'saved_config_loaded_RAM_remains_held':'factory_config_loaded_RAM_remains_held')||
+      (saved&&!restored.persistent)||restored.defaults?.available!==before.defaults?.available)throw Error('恢复参数应答未通过核对，输出保持暂停');
+    const p=profile(restored.hz,restored.start_pct,restored.end_pct);
+    const check=r=>r.has_saved===restored.has_saved&&(!saved||r.persistent)&&r.defaults?.available===before.defaults?.available&&
+      sameConfig(r,p,restored.bridge,restored.components,restored.system,restored.radio,restored.paw.enabled);
+    const staged=await client.request('BOOST?');
+    if(!staged.hold||!check(staged))throw Error('恢复参数读回不一致，输出保持暂停');
+    if(!before.hold){const resumed=await client.request('BOOSTRUN');if(resumed.hold||!check(resumed))throw Error('恢复参数后解除暂停未通过核对');}
+    const final=await client.request('BOOST?');
+    if(final.hold!==before.hold||!check(final))throw Error('恢复后的最终状态不一致');
+    return final;
+  }catch(e){if(client.connected)try{await client.request('BOOSTSTOP');}catch{}throw e;}
 }
 
 export async function restartDevice(client){

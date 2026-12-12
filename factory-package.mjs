@@ -2,6 +2,28 @@ import {parsePackage,sha256,PACKAGE_LIMIT} from './firmware-package.mjs';
 import {md5,parseRawBin,validateEspImage} from './raw-firmware.mjs';
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 const expected=[['bootloader',0,4096,0x8000],['partitions',0x8000,3072,3072],['application',0x10000,256,0x140000],['ota-selector',0xe000,8192,8192]];
+export const FACTORY_REGIONS=Object.freeze(expected.map(([name,offset,min,max])=>Object.freeze({name,offset,min,max})));
+function base64(bytes){let text='';for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text);}
+// Same strict validator as a JSON package; never infer missing sections or offsets.
+export async function buildFactoryFromBins(inputs){
+ const parts=[];
+ for(const {name,offset,min,max} of FACTORY_REGIONS){
+  const input=inputs?.[name];
+  if(!(input instanceof Uint8Array||input instanceof ArrayBuffer))throw Error(`缺少 ${name} BIN`);
+  const bytes=new Uint8Array(input instanceof ArrayBuffer?input.slice(0):input);
+  if(bytes.length<min||bytes.length>max)throw Error(`${name} BIN大小不符（${min}–${max} 字节）`);
+  parts.push({name,offset,size:bytes.length,data:base64(bytes),sha256:await sha256(bytes),md5:md5(bytes),bytes});
+ }
+ const [boot,table,app]=parts,identity=await parseRawBin(app.bytes);
+ const pkg={format:'dogolab-c3-factory',schema:1,chip:'ESP32-C3',flash_bytes:0x400000,
+  version:identity.version,mode:identity.mode,target:identity.target,bootloader_size:boot.size,bootloader_md5:boot.md5,
+  partition_md5:table.md5,partition_sha256:table.sha256,parts};
+ return parseFactoryPackage(JSON.stringify(factoryDocument(pkg)));
+}
+export function downloadFactoryPackage(pkg){
+ const blob=new Blob([JSON.stringify(factoryDocument(pkg),null,2)+'\n'],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=pkg.version+'.dogolab-factory.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 export function factoryDocument(pkg){
  const p={};for(const key of ['format','schema','chip','flash_bytes','mode','target','version','partition_md5','partition_sha256','bootloader_md5','bootloader_size'])p[key]=pkg[key];
  p.parts=pkg.parts?.map(x=>{const part={};for(const k of ['name','offset','size','sha256','md5','data'])part[k]=x[k];return part;});return p;

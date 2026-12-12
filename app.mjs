@@ -1,6 +1,6 @@
 import {profile,sample,resolution,bridgeProfile,bridgeTimeline,components,BRIDGE_PRESETS,WEB_VERSION,CONFIG_FIRMWARE,compatibility,frequencyHz,systemProfile,radioProfile,TX_POWERS} from './model.mjs';
-import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,restartDevice,shutdownDevice,sameBridge,sameConfig} from './save.mjs';
-import {supportsShutdown,supportedFirmwareText,supportsReferenceBridge} from './model.mjs';
+import {saveAll,applyAll,recordDefault,restoreDefault,clearParameters,restartDevice,shutdownDevice,discardChanges,sameBridge,sameConfig} from './save.mjs';
+import {supportsShutdown,supportedFirmwareText,supportsReferenceBridge,supportsConfigReload} from './model.mjs';
 import {FAULTS,faultInfo} from './model.mjs';
 import {Usb,Ble,Client} from './serial.mjs';
 import {mountSliders,bindWheel} from './sliders.mjs';
@@ -14,6 +14,11 @@ let sliders,composing=false;
 const displayNumber=n=>Number(Number(n).toPrecision(7));
 let renderFrame=0,logFrame=0,actionEpoch=0,stopping=false;
 let lastPreviewKey='',lastBridgeKey='';
+let focusIntent=0;
+// Disabled editors lose focus while a real (non-instant) reply is pending.
+// Restore only an automatic edit's focus, never after another user focus choice.
+window.addEventListener('pointerdown',()=>{++focusIntent;},true);
+window.addEventListener('focusin',()=>{++focusIntent;},true);
 function scheduleRender(){if(!renderFrame)renderFrame=requestAnimationFrame(()=>{renderFrame=0;render();});}
 function cancelAuto(message){clearTimeout(autoTimer);autoTimer=null;if(message)autoMessage=message;}
 function confirmAction(text){
@@ -24,6 +29,7 @@ function confirmAction(text){
 }
 function queueApply(){
   cancelAuto();
+  if(state?.power?.off||state?.restore_pending){autoMessage='设备已关机或恢复配置待生效；请明确重启后再调参。';render();return;}
   if(composing||document.activeElement===$('boardAlias')){autoMessage='正在编辑别名；离开输入框后自动应用，不保存。';render();return;}
   if(sliders?.dragging){autoMessage='拖动中仅更新预览；松开后自动应用RAM，不保存。';render();return;}
   if(!client?.connected||compatibility(state).kind!=='full'){
@@ -41,7 +47,7 @@ function queueApply(){
       const r=await applyAll(client,p,b,c,s,radio,editPaw());fill(r);
       autoMessage=r.persistent?'已自动应用；参数与原保存值一致。':'已自动应用到RAM，尚未保存；掉电后恢复上次保存值。';
       notice('参数已自动应用并读回核对，未写入掉电存储。已允许App新波形按新参数输出。');
-    });
+    },true);
   },800);
 }
 const fields=['frequency','first','last'];
@@ -87,11 +93,17 @@ function render(){
   $('disconnect').disabled=!client?.connected;
   $('disconnect').textContent=busy?'取消操作并断开':'断开';
   $('saveAll').disabled=busy||!ready||compatibility(state).kind!=='full';
+  if(state?.power?.off||state?.restore_pending)$('saveAll').disabled=true;
+  $('discardChanges').disabled=$('saveAll').disabled||!supportsConfigReload(state);
+  $('discardHint').textContent=!ready?'放弃本次修改需要连接config-25或更新配套固件。':!supportsConfigReload(state)?'当前固件不支持放弃临时参数；需升级config-25。读取全部参数只能读取当前RAM，不能撤销。':'放弃本次修改：恢复上次保存的开机配置；没有保存记录时恢复出厂值。不重启、不写存储、不动默认备份。无线和爪印运行设置仍遵循下次开机生效规则。';
   $('recordDefault').disabled=$('saveAll').disabled;
   $('restoreDefault').disabled=$('saveAll').disabled||!state?.defaults?.available;
   $('clearParameters').disabled=$('saveAll').disabled||state?.protocol<12;
-  $('restartDevice').disabled=$('saveAll').disabled||state?.protocol<13;
+  $('restartDevice').disabled=busy||!ready||compatibility(state).kind!=='full'||state?.protocol<13;
   $('shutdownDevice').disabled=$('saveAll').disabled||!supportsShutdown(state);
+  const reason={'startup connection timeout':'开机后未连接超时','console shutdown':'上位机关机','long press':'长按关机','low battery for 10 seconds':'低电量持续10秒'}[state?.power?.reason]||state?.power?.reason;
+  $('powerStatus').textContent=state?.power?.off?`设备已关机：${reason}。USB或按键仍在供电，输出保持停止。USB诊断仍可用，点击“重启设备”才能重新工作。`:state?.power?`设备运行中；${state.power.usb_seen?'已识别USB命令，本次开机不再触发未连接自动关机。':'尚未识别USB调参命令。'}`:'';
+  if(state?.restore_pending&&!state?.power?.off)$('powerStatus').textContent='配置恢复已写入存储，输出保持暂停。请明确重启并重新读取核对，不能继续自动调参。';
   for(const id of thresholdFields)$(id).disabled=busy||(ready&&state.protocol<13);
   $('thresholdSupport').textContent=ready&&state.protocol<13?'该固件不支持可调阈值，请升级config-18。':'报警默认15%；关机默认1%，连续低于或等于关机阈值10秒后关机。';
   $('defaultState').textContent=!ready?'默认参数备份：尚未读取':!state.defaults?'旧固件未提供独立默认参数备份':!state.defaults.available?'尚未记录默认参数。建议先记录一份，再开始调参。':state.defaults.matches?'默认参数已备份；设备当前参数与备份一致。':'默认参数已备份；设备当前参数与备份不同，可恢复。';
@@ -202,7 +214,18 @@ function preview(){
     $('dirty').textContent=!state?'未应用预览':p.hz===state.hz&&Math.abs(p.first-state.start_pct)<1e-6&&Math.abs(p.last-state.end_pct)<1e-6?'与设备一致':'编辑未应用';
   }catch(e){$('preview').textContent=e.message;$('dirty').textContent='参数无效';$('ideal').setAttribute('d','');$('quantized').setAttribute('d','');$('quantization').textContent='无效参数不会发送。';}
 }
-async function act(fn){if(busy)return;const epoch=++actionEpoch;busy=true;render();try{await fn();}catch(e){if(epoch===actionEpoch){autoMessage=`操作未完成：${e.message}`;notice(e.message,true);log('ERROR',e.message);}}finally{if(epoch===actionEpoch){busy=false;render();}}}
+async function act(fn,restoreEditorFocus=false){
+  if(busy)return;
+  const epoch=++actionEpoch,focused=restoreEditorFocus?document.activeElement:null,intent=focusIntent;
+  busy=true;render();
+  try{await fn();}
+  catch(e){if(epoch===actionEpoch){autoMessage=`操作未完成：${e.message}`;notice(e.message,true);log('ERROR',e.message);}}
+  finally{if(epoch===actionEpoch){
+    busy=false;render();
+    if(client?.connected&&focused?.matches('input,select')&&focused.isConnected&&!focused.disabled&&
+       focusIntent===intent&&document.activeElement===document.body)focused.focus({preventScroll:true});
+  }}
+}
 function fillBridge(b){bridgeMode=b.mode??0;[b.width100_us,b.phase_start_us,b.pair_interval_ms,b.burst_coefficient].forEach((v,i)=>$(bridgeFields[i]).value=v);}
 function fill(r){$('frequency').value=r.hz/1000;$('first').value=r.start_pct;$('last').value=r.end_pct;if(r.bridge)fillBridge(r.bridge);const c=r.components||components();[c.inductor_uh,c.output_cap_uf,c.input_cap_uf].forEach((v,i)=>{const id=componentFields[i];$(id).value=displayNumber(fromBase(id,v,componentUnits[id]));});const s=r.system||systemProfile();[s.battery_empty_adc,s.battery_full_adc,s.boot_timeout_s].forEach((v,i)=>$(systemFields[i]).value=v);$('batteryWarning').value=s.battery_warning_pct??15;$('batteryShutdown').value=s.battery_shutdown_pct??1;$('ledBrightness').value=s.led_brightness??s.led_brightness_pct??24;$('ledBrightnessRange').value=$('ledBrightness').value;const radio=r.radio||radioProfile();$('boardAlias').value=radio.alias;$('bleConsole').value=Number(radio.ble_console);$('txPower').value=radio.tx_power_dbm;$('pawEnabled').value=Number(r.paw?.enabled??true);}
 function connectWith(kind){return act(async()=>{
@@ -223,10 +246,17 @@ $('stop').onclick=async()=>{
   catch(e){if(epoch===actionEpoch){autoMessage=`未确认暂停：${e.message}`;notice(autoMessage,true);}}
   finally{if(epoch===actionEpoch){stopping=false;busy=false;render();}}
 };
-$('saveAll').onclick=()=>{cancelAuto();act(async()=>{
+$('saveAll').onclick=event=>{if(event.detail>1)return;cancelAuto();act(async()=>{
   const r=await saveAll(client,edit(),editBridge(),editComponents(),editSystem(),editRadio(),editPaw());fill(r);
   autoMessage='全部参数已保存到设备，掉电保留。';notice('保存完成并读回核对，已允许App新波形继续输出。');
 });};
+$('discardChanges').onclick=()=>{
+  if(!confirmAction('放弃编辑区及设备RAM中未保存的修改，恢复上次保存的开机配置？没有有效保存记录时恢复出厂值。不重启、不写入存储、不覆盖“我的默认参数”。输出会短暂停止；原来已暂停则继续暂停，否则核对后允许App新帧输出。'))return;
+  act(async()=>{
+    const r=await discardChanges(client);fill(r);
+    autoMessage=`已放弃未保存修改，恢复${r.has_saved?'上次保存的开机配置':'出厂值（没有保存记录）'}；未重启、未写存储、默认备份保留。${r.hold?'输出保持暂停。':'已允许App后续新帧输出。'}`;notice(autoMessage);
+  });
+};
 $('recordDefault').onclick=()=>{
   if(!confirmAction('将编辑区全部参数记录为本板的默认备份？会替换已有默认备份，不覆盖普通保存的开机配置。应用后App新帧可继续输出。'))return;
   act(async()=>{
@@ -237,7 +267,7 @@ $('recordDefault').onclick=()=>{
 $('restoreDefault').onclick=()=>{cancelAuto();act(async()=>{
   const r=await restoreDefault(client);fill(r);autoMessage='已恢复默认备份到RAM并解除暂停，App新波形可继续输出；需要作为开机配置请点“保存”。';notice(autoMessage);
 });};
-$('clearParameters').onclick=()=>{if(!confirmAction('清除本板调参配置和“我的默认参数”备份？此操作不可撤销，建议先导出配置。保留配对等其他NVS记录；输出保持暂停，无线设置重新开机生效。'))return;
+$('clearParameters').onclick=()=>{if(!confirmAction('清除本板调参配置和“我的默认参数”备份？此操作不可撤销，建议先导出配置。config-33及以后仅删除主调参配置和默认备份，保留IMU设置与校准；旧固件清参还会删除IMU记录。整片首刷仍会清除全部记录。保留配对记录；输出保持暂停，无线设置重新开机生效。'))return;
   act(async()=>{fill(await clearParameters(client));autoMessage='参数区已清除并读回核对，已恢复出厂参数；输出保持暂停，无线设置重启生效。';notice(autoMessage);});
 };
 $('restartDevice').onclick=()=>{if(!confirmAction('停止输出并重启设备？未保存的RAM修改会丢失，USB/蓝牙将断开。需要保留修改请先取消并点“保存”。'))return;

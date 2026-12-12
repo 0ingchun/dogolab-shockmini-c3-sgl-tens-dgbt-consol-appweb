@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>板载 IMU 调试 · DOGOLAB C3</title><link rel="stylesheet" href="style.css"></head><body><main>
+<header><div><p class="eyebrow">DOGOLAB · BMI270</p><h1>板载 IMU 调试</h1><p class="muted"><a href="./">返回主调参页</a> · 先断开其他网页的USB/蓝牙调参连接，再连接本页。</p></div><div class="connection"><button id="imuUsb" class="primary">连接USB</button><button id="imuBle">连接蓝牙调参</button><button id="imuDisconnect" disabled>关闭调试并断开</button></div></header>
+<p id="imuNotice" class="readout" role="status">连接只读取。需要config-26及IMU能力；无需打开App或输出波形。</p><p id="imuVersion" class="muted"></p>
+<section class="panel"><h2>调试开关</h2><div class="actions"><button id="imuOn" disabled>启用IMU调试（暂停输出）</button><button id="imuOff" disabled>关闭IMU调试</button><button id="imuRead" disabled>读取状态与参数</button><button id="imuExport" disabled>导出采样记录</button></div>
+<p class="muted">此开关只控制调试会话，不是内置爪印功能开关。关闭调试不会停止正常爪印采样；爪印被禁用时，调试可临时启动IMU采样。调试期间刺激输出保持暂停，关闭后也不自动恢复；回主调参页明确应用/保存后才允许App新帧。15秒未收到调试查询自动关闭，避免遗留调试任务。</p>
+<div class="status-grid"><article><small>传感器 / 会话</small><strong id="imuReady">未读取</strong></article><article><small>模长 / 爪印加速度值</small><strong id="imuNorm">—</strong></article><article><small>采样序号 / 样本年龄</small><strong id="imuAge">—</strong></article><article><small>按钮 / 存储状态</small><strong id="imuSaved">—</strong></article></div><p id="imuNumbers" class="readout"></p>
+</section>
+<section class="panel board-notes"><h2>实时曲线</h2><p class="muted">X红、Y绿、Z蓝；曲线是校正后的数据。设备约50Hz采样，USB网页约4Hz查询，BLE按传输速度约1Hz或更低，不是无丢帧原始记录。图中显示最近150条不同序号的样本；横轴为网页收到样本后的秒数，纵轴自动缩放。</p>
+<h3>加速度（g，包含重力）</h3><svg id="imuAccelChart" class="imu-chart" viewBox="0 0 700 180" role="img" aria-label="加速度三轴曲线"></svg>
+<h3>角速度（°/s）</h3><svg id="imuGyroChart" class="imu-chart" viewBox="0 0 700 180" role="img" aria-label="角速度三轴曲线"></svg>
+<h3>姿态角（°）</h3><svg id="imuAngleChart" class="imu-chart" viewBox="0 0 700 180" role="img" aria-label="姿态角曲线"></svg>
+<p class="muted">姿态为加速度/陀螺仪互补估计，无磁力计。yaw只做积分，会漂移，不是绝对航向。</p></section>
+<section class="panel board-notes"><h2>IMU参数（显式应用，不自动保存）</h2><div class="three-col">
+<div><label for="imuAccelRange">加速度量程 ±g</label><select id="imuAccelRange" class="radio-select"><option>2</option><option>4</option><option selected>8</option><option>16</option></select></div>
+<div><label for="imuGyroRange">角速度量程 ±°/s</label><select id="imuGyroRange" class="radio-select"><option>125</option><option>250</option><option>500</option><option>1000</option><option selected>2000</option></select></div>
+<div><label for="imuAlpha">陀螺融合权重 0–1</label><div class="unit-input"><input id="imuAlpha" type="number" min="0" max="1" step="0.01" value="0.98"></div></div>
+<div><label for="imuAccelHz">加速度传感器 ODR（Hz）</label><select id="imuAccelHz" class="radio-select"><option>50</option><option selected>100</option><option>200</option></select></div>
+<div><label for="imuGyroHz">陀螺传感器 ODR（Hz）</label><select id="imuGyroHz" class="radio-select"><option>50</option><option>100</option><option selected>200</option></select></div></div>
+<div class="actions"><button id="imuApply" disabled>应用到RAM</button><button id="imuSave" class="primary" disabled>保存IMU设置与零偏</button><button id="imuLoad" class="danger" disabled>放弃IMU修改</button></div>
+<p class="muted">ODR是芯片内部更新速率，不等于网页刷新率。应用后读取寄存器核对。量程、ODR、融合权重和校准零偏会影响内置爪印数据及玩法。IMU设置单独保存，不由主页面的“保存 / 默认备份 / 放弃修改”控制；config-33及以后仅删除主调参配置和默认备份，保留IMU设置与校准；旧固件清参还会删除IMU记录。整片首刷仍会清除全部记录。</p></section>
+<section class="panel board-notes"><h2>静止零偏校准</h2><label for="imuFace">校准项目与摆放方向</label><select id="imuFace" class="radio-select"><option value="0">仅陀螺零偏：任意方向静止</option><option value="1">加速度 + 陀螺：X轴读数接近 +1g</option><option value="2">加速度 + 陀螺：X轴读数接近 −1g</option><option value="3">加速度 + 陀螺：Y轴读数接近 +1g</option><option value="4">加速度 + 陀螺：Y轴读数接近 −1g</option><option value="5">加速度 + 陀螺：Z轴读数接近 +1g</option><option value="6">加速度 + 陀螺：Z轴读数接近 −1g</option></select>
+<p class="muted">把板子放稳后开始，采集150点约3秒。加速度单姿态校准保留该轴的1g重力，只修零偏，不是六面比例/交叉轴标定。无需知道外壳朝向，请按上方原始加速度读数选择。检测到抖动、方向不符或传感器异常时拒绝校准，保留原零偏。结果先写RAM，确认后点“保存IMU设置与零偏”；不写BMI270自身NVM。</p>
+<div class="actions"><button id="imuCalibrate" disabled>开始静止校准</button><button id="imuCancel" disabled>取消校准</button><button id="imuZero" disabled>重置姿态积分</button><button id="imuReset" class="danger" disabled>清零RAM校准偏置</button></div><progress id="imuProgress" max="150" value="0" aria-label="校准进度"></progress><p id="imuCalibration" class="readout" role="status"></p><p id="imuBias" class="readout"></p></section>
+<details class="panel board-notes"><summary>通信记录（最近200条）</summary><pre id="imuLog"></pre></details><footer id="imuFooter"></footer>
+<script type="module" src="imu-page.mjs"></script></main></body></html>

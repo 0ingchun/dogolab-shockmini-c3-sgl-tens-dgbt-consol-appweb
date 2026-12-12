@@ -9,4 +9,15 @@ section[aria-label='H桥时序调节']{margin-top:20px}@media(max-width:620px){s
 
 .radio-select{width:100%;padding:12px;border:1px solid #3b5167;border-radius:8px;background:#102132;color:inherit;font:inherit}.connection{flex-wrap:wrap}.version-grid strong{overflow-wrap:anywhere}
 header>div{min-width:0}h1,footer,#webVersion{overflow-wrap:anywhere}h1{font-size:clamp(1.3rem,2.5vw,2rem)}
+/* Destructive actions stay red on hover/focus; text explains the risk without relying on color. */
+button.danger{color:#ffd4da;border-color:#db7180;background:#4a202b}
+button.danger:hover:not(:disabled){color:#fff0f2;border-color:#ff9baa;background:#702e3e}
+button.danger:focus-visible,.danger-note input:focus-visible,a.danger-link:focus-visible{outline-color:#ffb5c2}
+button.danger:disabled{opacity:.65}
+.danger-note{color:#ffd4da;background:#391e29;border:1px solid #bb5c70;border-left:4px solid #ef8195;border-radius:8px;padding:12px 15px;line-height:1.7;overflow-wrap:anywhere}
+.danger-note strong{color:#ffb5c2}.danger-note input[type=checkbox]{accent-color:#e8607d}
+nav a.danger-link{color:#ffb5c2;text-decoration:underline;text-underline-offset:3px}
+.factory-table table{table-layout:fixed}.factory-table th:first-child{width:40%}.factory-table td:nth-child(2){min-width:0}.factory-table input[type=file]{max-width:100%;width:100%;font:inherit}.factory-table td{overflow-wrap:anywhere}.factory-table label{margin:0;font-size:.9rem}
+#factoryConnectHint,#connectUpdateHint{font-size:.9rem;line-height:1.7}
+.imu-chart{height:180px;background:#0d1a27;border:1px solid var(--line);border-radius:8px;overflow:hidden}#imuProgress{width:100%;margin-top:18px}#imuNumbers,#imuBias,#imuVersion{overflow-wrap:anywhere}#imuNotice{padding:14px;border:1px solid #285767;border-radius:8px;background:#132c36}
 section[aria-label='默认参数备份'],section[aria-label='故障解释']{margin:20px 0}summary{cursor:pointer;color:var(--teal);padding:8px 0}table{width:100%;border-collapse:collapse;font-size:.9rem;line-height:1.65}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid var(--line)}th{color:var(--muted)}td:nth-child(2){min-width:140px}#fault{font-size:1.1rem;overflow-wrap:anywhere}

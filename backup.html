@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>完整配置备份与恢复 · DOGOLAB C3</title><link rel="stylesheet" href="style.css"></head><body><main>
+<header><div><h1>完整配置备份与恢复</h1><p><a href="./">返回调参页</a> · 先断开其他网页和手机App。需要config-34或更新的配套版本。</p></div></header>
+<section class="panel"><div class="actions"><button id="usb">连接USB</button><button id="ble">连接蓝牙调参</button><button id="disconnect" disabled>断开</button><button id="capture" disabled>读取并导出完整备份</button></div><p id="status" class="readout" role="status">未连接；连接只读取，不启停输出。</p><p id="version"></p></section>
+<section class="panel"><h2>导入预览</h2><label>选择完整配置JSON<input id="file" type="file" accept=".json,application/json"></label><p class="muted">主调参页旧的“导出编辑参数”JSON不是完整备份。文件包含当前临时值、开机保存值、独立默认备份、当前及已保存的IMU设置和校准；不包含固件、绑定或输出强度。不接受其他板子的备份。校验用于检测损坏，不是签名，请只导入可信文件。</p><pre id="preview">尚未选择文件</pre>
+<h3>选择恢复项目</h3><label><input id="main" type="checkbox" checked>开机保存调参</label><select id="mainSource" class="radio-select"><option value="saved">使用备份里的已保存值</option><option value="current">把备份里的临时值保存为开机值</option></select>
+<label><input id="defaults" type="checkbox" checked>独立默认备份</label>
+<label><input id="imu" type="checkbox" checked>已保存IMU设置与校准</label><select id="imuSource" class="radio-select"><option value="saved">使用备份里的已保存IMU值</option><option value="current">把临时IMU值保存为开机值</option></select>
+<p class="danger-note">恢复会覆盖所选存储项；备份中该项为“未保存”时，会删除设备对应项。每项独立提交，不保证多项断电原子性。执行前自动下载当前完整备份；请确认浏览器未拦截下载。恢复后保持暂停，不会自动播放、重启或写入其他项。</p>
+<div class="actions"><button id="restore" class="danger" disabled>恢复选中项（覆盖存储）</button><button id="restart" disabled>重启设备使恢复生效</button><button id="verify" disabled>重连后核对恢复结果</button></div></section>
+<details class="panel"><summary>通信日志</summary><pre id="log"></pre></details><footer id="footer"></footer><script type="module" src="backup-page.mjs"></script></main></body></html>

@@ -1,4 +1,5 @@
 import {readReply,messages} from './model.mjs';
+import {readImuReply,IMU_RECEIPTS,IMU_MESSAGES} from './imu-model.mjs';
 export class Usb {
   constructor({port=null,onWarning=()=>{}}={}){this.selectedPort=port;this.onWarning=onWarning;}
   async open(receive,lost){
@@ -67,7 +68,8 @@ export class Ble {
   }
 }
 export class Client {
-  constructor({log=()=>{},status=()=>{},identity=()=>{},lost=()=>{},timeout=3000}={}){
+  constructor({log=()=>{},status=()=>{},identity=()=>{},lost=()=>{},imu=()=>{},timeout=3000}={}){
+    this.imu=imu;this.lastImu=null;
     this.log=log;this.status=status;this.identity=identity;this.lost=lost;this.timeout=timeout;this.connected=false;this.pending=null;
   }
   async connect(transport){
@@ -85,6 +87,22 @@ export class Client {
     }
   }
   line(line){
+    if(line.startsWith('BACKUP ')){
+      this.log('RX',line);const p=this.pending;
+      if(!this.connected||!p?.command.startsWith('BACK'))return;
+      try{
+        const r=JSON.parse(line.slice(7));
+        if(typeof r.ok!=='boolean'||typeof r.message!=='string')throw Error('备份协议回复无效');
+        const expected={'BACKUP?':'snapshot',BACKBEGIN:'begin',BACKPUT:'chunk',BACKCOMMIT:'committed_restart_required',BACKCANCEL:'cancelled'}[p.command.split(' ')[0]];
+        if(!r.ok||r.message===expected){p.response=r;this.finish();}
+      }catch(e){this.fail(e);}return;
+    }
+    if(line.startsWith('IMU ')){
+      this.log('RX',line);let r;try{r=readImuReply(line);}catch(e){this.fail(e);return;}
+      if(!this.connected)return;this.lastImu=r;this.imu(r);
+      const p=this.pending,expected=p&&IMU_RECEIPTS[p.command.split(' ')[0]];
+      if(expected&&(!r.ok||r.message===expected)){p.response=r;this.finish();}return;
+    }
     if(!line.startsWith('BOOST '))return; // Keep high-rate IMU/BLE logs out of the UI.
     this.log('RX',line);
     let r;try{
@@ -102,8 +120,9 @@ export class Client {
     this.last=r;this.status(r);
     if(!this.pending)return;
     const p=this.pending;
-    const expected={ 'BOOST?':['status'],'BRIDGE?':['status'],BOOSTSTOP:['held_output_off'],BOOSTRUN:['released_waiting_for_new_App_frame','already_released'],BOOSTSET:['configure_result_remains_held'],BRIDGESET:['bridge_configure_result_remains_held'],BOARDSET:['board_notes_staged'],SYSTEMSET:['system_settings_staged'],RADIOSET:['radio_settings_staged_reboot_required'],PAWSET:['paw_settings_staged_reboot_required'],DEFAULTSAVE:['default_save_result_remains_held'],DEFAULTLOAD:['default_loaded_RAM_remains_held'],CONFIGCLEAR:['parameters_cleared_reboot_required_remains_held'],CONFIGSAVE:['saved_waiting_for_new_App_frame'],DEVICERESTART:['device_restart_scheduled']}[p.command.split(' ')[0]];
-    if(!r.ok||expected?.includes(r.message)){p.response=r;this.finish();}
+    const expected={ 'BOOST?':['status'],'BRIDGE?':['status'],BOOSTSTOP:['held_output_off'],BOOSTRUN:['released_waiting_for_new_App_frame','already_released'],BOOSTSET:['configure_result_remains_held'],BRIDGESET:['bridge_configure_result_remains_held'],BOARDSET:['board_notes_staged'],SYSTEMSET:['system_settings_staged'],RADIOSET:['radio_settings_staged_reboot_required'],PAWSET:['paw_settings_staged_reboot_required'],DEFAULTSAVE:['default_save_result_remains_held'],DEFAULTLOAD:['default_loaded_RAM_remains_held'],CONFIGLOAD:['saved_config_loaded_RAM_remains_held','factory_config_loaded_RAM_remains_held'],CONFIGCLEAR:['parameters_cleared_reboot_required_remains_held'],CONFIGSAVE:['saved_waiting_for_new_App_frame'],DEVICERESTART:['device_restart_scheduled']}[p.command.split(' ')[0]];
+    const shutdownReceipt=p.command==='DEVICESHUTDOWN'&&r.message==='device_shutdown_scheduled';
+    if(!r.ok||shutdownReceipt||expected?.includes(r.message)){p.response=r;this.finish();}
   }
   request(command,priority=false){
     if(!this.connected)return Promise.reject(Error('串口未连接'));
@@ -129,7 +148,7 @@ export class Client {
     const p=this.pending;if(!p?.written||!p.response)return;
     this.pending=null;clearTimeout(p.timer);
     if(this.stopping&&!p.priority){p.reject(Error('操作已被暂停请求取消'));return;}
-    p.response.ok?p.resolve(p.response):p.reject(Error(messages[p.response.message]||p.response.message));
+    p.response.ok?p.resolve(p.response):p.reject(Error(IMU_MESSAGES[p.response.message]||messages[p.response.message]||p.response.message));
   }
   fail(e){
     const was=this.connected;this.connected=false;this.last=null;

@@ -4,18 +4,30 @@
 <header><div><p class="eyebrow">DOGOLAB · C3 FACTORY INSTALL</p><h1>新设备／空芯片首次烧录</h1><nav><a href="usb-update.html">切回保留参数升级</a> · <a href="./">调参页</a></nav></div></header>
 <section id="upgradeBackup" class="panel checks" aria-label="升级前配置备份"></section>
 <section class="panel"><h2>首刷状态与启动验证</h2><p id="factoryState" class="readout" role="status"></p><button id="factoryVerify" disabled>连接设备并验证版本（不擦除）</button><p class="muted">重启时USB可能重新枚举；控制信号报错不会撤销已通过的写后校验。请选择重新出现的串口验证启动，不要仅因重启异常重复整片擦除。刷新后可选择原首刷包，仅连接验证。</p></section>
-<p class="warning">此模式会清空整片4MB Flash：旧固件、调参配置、默认备份、绑定与文件系统都会删除，无法撤销。不是普通升级。只适用于电路和引脚匹配的 DOGOLAB C3 板，不支持 C6、其他接线的通用板或原版郊狼。</p>
-<section class="panel"><h2>1. 选择完整首刷包</h2><label for="factoryFile">.dogolab-factory.json（不是普通升级JSON或应用BIN）</label><input id="factoryFile" type="file" accept=".json,application/json"><p id="factoryPackage" class="readout">尚未选择。文件仅在本地校验，不上传服务器。</p>
-<table><thead><tr><th>区段</th><th>地址</th></tr></thead><tbody><tr><td>bootloader.bin</td><td>0x0000</td></tr><tr><td>partitions.bin</td><td>0x8000</td></tr><tr><td>firmware.bin</td><td>0x10000</td></tr><tr><td>boot_app0.bin</td><td>0xE000</td></tr></tbody></table>
-<p class="muted">包必须含完整四个区段及校验值；应用BIN无法推导缺失的启动程序。仅支持4MB、未启用安全启动/Flash加密的ESP32-C3；不修改eFuse。校验不能验证签名或硬件接线，请只使用可信且匹配的首刷包。</p></section>
+<p class="danger-note"><strong>危险：全部数据将被删除。</strong>此模式会清空整片4MB Flash：旧固件、调参配置、默认备份、绑定与文件系统都会删除，无法撤销。不是普通升级。只适用于电路和引脚匹配的 DOGOLAB C3 板，不支持 C6、其他接线的通用板或原版郊狼。</p>
+<section class="panel"><h2>1. 选择首刷文件</h2>
+<label for="factorySource">文件来源</label><select id="factorySource" class="radio-select"><option value="json">完整 .dogolab-factory.json</option><option value="bins">四区段分别选择 BIN</option></select>
+<div id="factoryJsonFields"><label for="factoryFile">.dogolab-factory.json（不是普通升级JSON或应用BIN）</label><input id="factoryFile" type="file" accept=".json,application/json"></div>
+<div id="factoryBinFields" hidden>
+<p class="muted">分别选择同一套构建的四个BIN，地址固定。选择文件只做本地校验，不连接、不擦除。不能只上传应用BIN，也不接受整片合并BIN或ELF。</p>
+<div class="factory-table"><table><thead><tr><th>区段 / 固定地址</th><th>选择文件</th></tr></thead><tbody>
+<tr><td><label for="factoryBootBin">bootloader.bin<br><code>0x0000</code></label></td><td><input id="factoryBootBin" type="file" accept=".bin,application/octet-stream"></td></tr>
+<tr><td><label for="factoryTableBin">partitions.bin<br><code>0x8000</code></label></td><td><input id="factoryTableBin" type="file" accept=".bin,application/octet-stream"></td></tr>
+<tr><td><label for="factoryAppBin">firmware.bin<br><code>0x10000</code></label></td><td><input id="factoryAppBin" type="file" accept=".bin,application/octet-stream"></td></tr>
+<tr><td><label for="factorySelectorBin">boot_app0.bin<br><code>0xE000</code></label></td><td><input id="factorySelectorBin" type="file" accept=".bin,application/octet-stream"></td></tr>
+</tbody></table></div>
+<label><input id="factoryBinsMatch" type="checkbox"> 我确认四个BIN来自同一套匹配本板的构建；不是不同工程的文件拼凑。</label>
+</div>
+<p id="factoryPackage" class="readout" role="status">尚未选择。文件仅在本地校验，不上传服务器。</p><button id="factoryExport" disabled>导出完整首刷 JSON</button>
+<p class="muted">两种方式均校验四区段、应用版本、ESP镜像、分区布局及启动选择信息。仅支持4MB、未启用安全启动/Flash加密的ESP32-C3；不修改eFuse。校验不代表数字签名认证，也无法证明四个文件来自同一构建或适配硬件；请只用可信文件。BIN全部通过后可直接连接首刷，也可导出完整JSON留存。</p></section>
 <section class="panel checks"><h2>2. 连接并检查（不会擦除）</h2>
 <label><input id="factoryBoard" type="checkbox"> 已确认是匹配的 DOGOLAB C3 硬件；App和其他串口已断开，输出端不接人体。</label>
 <label><input id="factoryPower" type="checkbox"> 已接USB数据线并保持稳定供电；需要时按住电源键，直到烧录完成。</label>
-<div class="actions"><button id="factoryConnect" class="primary" disabled>连接并检查芯片</button><button id="factoryDisconnect" disabled>断开下载连接</button></div><p id="factoryDevice" class="readout">未连接</p>
+<div class="actions"><button id="factoryConnect" class="primary" aria-describedby="factoryConnectHint" disabled>连接并检查芯片</button><button id="factoryDisconnect" disabled>断开下载连接</button></div><p id="factoryConnectHint" class="readout" role="status"></p><p id="factoryDevice" class="readout">未连接</p>
 <p class="muted">识别阶段只检查芯片、MAC、安全状态和Flash容量，不要求已有分区。空芯片无法自动进入下载模式时，按板子的BOOT/RESET方式进入下载模式；DOGOLAB电源键不等同于BOOT键。</p></section>
 <section class="panel checks"><h2>3. 清空并首次烧录</h2>
-<label><input id="factoryErase" type="checkbox"> 我确认清空当前设备的全部Flash数据，不保留旧参数；已经备份需要的数据。</label>
-<div class="actions"><button id="factoryInstall" class="danger" disabled>清空整片并首次烧录</button><button id="factoryReboot" disabled>校验通过后重启</button><button id="factoryLog">导出本次日志</button></div>
+<label class="danger-note"><strong>危险：整片擦除，不可撤销。</strong> <input id="factoryErase" type="checkbox"> 我确认清空当前设备的全部Flash数据，不保留旧参数；已经备份需要的数据。</label>
+<div class="actions"><button id="factoryInstall" class="danger" disabled>清空整片并首次烧录</button><button class="danger" id="factoryReboot" disabled>校验通过后重启</button><button id="factoryLog">导出本次日志</button></div>
 <progress id="factoryProgress" max="100" value="0" aria-label="首刷进度"></progress><p id="factoryMessage" class="readout" role="status" aria-live="polite">先选择完整首刷包。不会自动擦除、烧录或重启。</p>
 <p class="muted">开始前还会再次显示目标MAC和清空警告。擦除/写入期间不要断电或关闭页面；失败不会自动重试/重启。首刷成功后使用出厂默认参数，需重连调参页核对版本和硬件状态。没有本模式的断电自动恢复保证；中途失败需保持供电并重新连接补刷。</p>
 <details><summary>操作记录</summary><pre id="factoryOutput"></pre></details></section>

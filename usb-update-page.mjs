@@ -21,6 +21,12 @@ function render(){
   $('updateState').textContent=receipt?`写入校验：已通过（${receipt.version}）\n启动验证：${bootVerified?'已通过':'尚未确认，请连接验证'}\n清参：${pendingClear?'待单独确认，可取消':'无待执行清参；保留参数'}`:'尚无本页写入校验记录。可选择升级包后只连接验证，不必重复烧录。';
   const supported=!!navigator.serial&&isSecureContext;
   $('connectUpdate').disabled=busy||!!transport||!pkg||!supported||!$('disconnected').checked||!$('powered').checked;
+  const missing=[];
+  if(!supported)missing.push('请用桌面Chrome/Edge，经HTTPS或localhost打开（需要Web Serial）');
+  if(!pkg)missing.push('请先选择并校验升级JSON；原始BIN还需匹配JSON模板和布局确认');
+  if(!$('disconnected').checked)missing.push('勾选App及其他连接已断开确认');
+  if(!$('powered').checked)missing.push('勾选稳定供电确认');
+  $('connectUpdateHint').textContent=busy?'正在处理，请稍候。':transport?'已连接下载会话；更换文件前先断开。':missing.length?'暂不可连接：'+missing.join('；')+'。清参不是连接条件。':'已就绪，点击“连接并检查设备”。无需勾选清参，默认保留参数。';
   $('installUpdate').disabled=busy||!updater?.ready;
   $('rebootUpdate').disabled=busy||!updater?.verified;
   $('disconnectUpdate').disabled=busy||!transport;
@@ -79,7 +85,7 @@ $('verifyUpdate').onclick=()=>act(async()=>{
 $('cancelUsbClear').onclick=()=>{if(busy)return;pendingClear=false;$('usbClear').checked=false;message('已取消升级后的清参选项，保存的调参配置和默认备份不删除。');render();};
 $('usbBin').onclick=()=>downloadAppBin(pkg);
 $('clearAfterUsb').onclick=()=>act(async()=>{
-  if(!pendingClear||!confirm('清除调参配置和默认备份，不可撤销；输出保持暂停，其他配对记录保留。确认？'))return;
+  if(!pendingClear||!confirm('清除调参配置和默认备份，不可撤销；config-33及以后仅删除主调参配置和默认备份，保留IMU设置与校准；旧固件清参还会删除IMU记录。整片首刷仍会清除全部记录。输出保持暂停，其他配对记录保留。确认？'))return;
   bootVerified=false;
   const client=new Client({timeout:5000});
   try{

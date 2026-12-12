@@ -41,7 +41,7 @@ $('otaConnect').onclick=()=>act(async()=>{
   await attach(device);message('升级检查通过，尚未写入。请在30秒内开始升级。');
  }catch(e){disconnect();throw e;}
 });
-$('otaUpload').onclick=()=>act(async()=>{if(!confirm(`通过蓝牙升级为 ${pkg.version}？\n${$('otaBattery').checked?'要求电量大于50%':'已关闭电量门槛，请保持供电'}\n${$('otaClear').checked?'将清除调参配置和默认备份（不可撤销）':'保留参数'}\n升级期间停止输出。`))return;
+$('otaUpload').onclick=()=>act(async()=>{if(!confirm(`通过蓝牙升级为 ${pkg.version}？\n${$('otaBattery').checked?'要求电量大于50%':'已关闭电量门槛，请保持供电'}\n${$('otaClear').checked?'将清除调参配置和默认备份（不可撤销）；config-33及以后仅删除主调参配置和默认备份，保留IMU设置与校准；旧固件清参还会删除IMU记录。整片首刷仍会清除全部记录。':'保留参数'}\n升级期间停止输出。`))return;
  uploading=true;cancelRequested=false;render();const selected=device;
  try{
   if(backup.enabled)await backup.capture(new Ble({device:selected,disconnectOnClose:false}));

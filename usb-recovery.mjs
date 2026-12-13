@@ -31,7 +31,10 @@ export async function rebootVerified(updater,transport,{timeout=5000}={}){
   const releaseWarning=await releaseDownload(transport,{timeout});
   return {resetAcknowledged,bootVerified:false,warning:[resetWarning,releaseWarning].filter(Boolean).join('\n')};
 }
-export function bootSummary(r,expected){
+export function bootVersion(r,expected){
   if(!r?.ok||r.message!=='status'||r.firmware!==expected)throw Error(`设备运行版本 ${r?.firmware||'未知'} 与目标 ${expected} 不一致；未清除参数，也未重新烧录`);
-  return `新固件启动已确认：${r.firmware}\n保存的调参配置：${r.has_saved?'存在':'无'}；设备默认备份：${r.defaults?.available?'存在':'无'}。本次验证只读取，不清参。`;
+  return `新固件启动已确认：${r.firmware}`;
+}
+export function bootSummary(r,expected){
+  return `${bootVersion(r,expected)}\n保存的调参配置：${r.has_saved?'存在':'无'}；设备默认备份：${r.defaults?.available?'存在':'无'}。本次验证只读取，不清参。`;
 }

@@ -34,11 +34,9 @@ export function downloadDeviceConfig(data){
 
 export function mountUpgradeBackup(onExport){
   const panel=document.getElementById('upgradeBackup');
-  panel.innerHTML='<h2>升级前导出配置</h2><label><input id="backupBeforeUpgrade" type="checkbox" checked> 升级前自动导出当前设备配置（推荐）</label><div class="actions"><button id="exportUpgradeConfig">导出当前设备配置</button></div><p id="backupStatus" class="readout" role="status" aria-live="polite">尚未导出。需要设备正常开机并支持调参协议；请先断开App及其他调参连接。</p><p class="muted">仅发送读取命令，导出当前RAM参数，不保存或清除设备参数，也不启停输出。USB在进入下载模式前导出，蓝牙在预擦除前导出。下载文件仅保存在本机，请确认浏览器已保存；若下载被拦截，请允许下载后重新导出。此文件不含独立默认备份、配对记录或完整Flash，不能恢复绑定。空芯片、救援刷机或不支持读取的旧固件，请明确取消自动导出后再连接；导出失败不会自动跳过。</p>';
+  panel.innerHTML='<h2>升级前导出配置</h2><label><input id="backupBeforeUpgrade" type="checkbox" checked> 升级前自动导出当前设备配置（推荐）</label><div class="actions"><button id="exportUpgradeConfig">导出当前设备配置</button></div><p id="backupStatus" class="readout" role="status" aria-live="polite">尚未导出。需要设备正常开机并支持调参协议；请先断开App及其他调参连接。</p><p class="muted">仅发送读取命令，不启停输出。USB 在进入下载模式前、蓝牙在预擦除前导出。文件仅保存在本机，请确认浏览器已保存。导出失败会中止升级。救援刷机或旧固件不支持读取时，可明确取消自动导出。空芯片请使用<a href="usb-install.html">新设备首刷</a>。</p>';
   const enabled=panel.querySelector('#backupBeforeUpgrade'),button=panel.querySelector('#exportUpgradeConfig'),status=panel.querySelector('#backupStatus');
-  const scope=document.createElement('p');scope.className='muted';scope.textContent='config-34：自动导出完整配置（临时值、保存值、独立默认备份、IMU校准）。旧版仅导出当前RAM主参数，不是完整备份。完整备份可在“完整配置备份与恢复”页选择恢复；不包含绑定或完整Flash。';panel.append(scope);
-  // Replace the older partial-export-only note with accurate capability-dependent scope.
-  panel.querySelector('p.muted').textContent='仅发送读取命令，不启停输出。USB在进入下载模式前、蓝牙在预擦除前导出。下载文件仅保存在本机，请确认浏览器已保存；导出失败不会自动跳过。空芯片或救援刷机可明确取消自动导出。';
+  const scope=document.createElement('p');scope.className='muted';scope.textContent='config-34 起：自动导出完整配置（临时值、保存值、独立默认备份、IMU校准）。旧版仅导出当前RAM主参数，不是完整备份。完整备份可在“完整配置备份与恢复”页选择恢复；不包含绑定或完整Flash。';panel.append(scope);
   button.onclick=onExport;
   return {
     get enabled(){return enabled.checked;},

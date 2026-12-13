@@ -3,6 +3,16 @@ import assert from 'node:assert/strict';
 import {parseFactoryPackage} from '../factory-package.mjs';
 import {FactoryInstaller} from '../factory-installer.mjs';
 import {fixture,fakeLoader,section,digest} from './factory-fixture.mjs';
+import {readFileSync} from 'node:fs';
+
+test('blank-chip page has no upgrade backup and starts with erase and boot verification unavailable',()=>{
+ const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
+ const page=read('usb-install.html');
+ assert.doesNotMatch(page+read('usb-install-page.mjs'),/upgradeBackup|mountUpgradeBackup|backupBeforeUpgrade|exportUpgradeConfig/);
+ assert.match(page,/<section id="factoryBoot"[^>]*hidden/);
+ for(const id of ['factoryErase','factoryInstall','factoryVerify'])assert.match(page,new RegExp('id="'+id+'"[^>]*disabled'));
+ for(const kind of ['usb','ble'])assert.match(read(kind+'-update.html'),/id="upgradeBackup"/);
+});
 const parse=p=>parseFactoryPackage(JSON.stringify(p));
 test('factory package validates all four regions and rejects ordinary upgrade JSON',async()=>{
  const p=fixture(),v=await parse(p);assert.equal(v.parts.length,4);assert.equal(v.parts[0].bytes.length,4128);

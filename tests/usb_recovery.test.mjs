@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rebootVerified,releaseDownload,bootSummary,c3ResetConstructors,startupHint} from '../usb-recovery.mjs';
+import {rebootVerified,releaseDownload,bootSummary,bootVersion,c3ResetConstructors,startupHint} from '../usb-recovery.mjs';
+
+test('factory boot verification only needs running version, never saved configuration',()=>{
+ const status={ok:true,message:'status',firmware:'new'};
+ assert.equal(bootVersion(status,'new'),'新固件启动已确认：new');
+ assert.throws(()=>bootVersion(status,'different'));
+});
 import {readDeviceConfig} from '../upgrade-backup.mjs';
 import {Usb} from '../serial.mjs';
 import {backupReply} from './backup-fixture.mjs';
